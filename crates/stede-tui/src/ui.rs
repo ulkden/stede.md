@@ -603,9 +603,7 @@ fn draw_rendered(frame: &mut Frame, area: Rect, view: &View, cache: &RenderCache
     let (block, row) = view.rendered.position;
     let height = usize::from(area.height);
     // The block drawing the current match's line is lit brighter.
-    let current_block = view
-        .search
-        .and_then(|s| view.rendered.model?.block_drawing_line(s.current_line?));
+    let current_block = view.search.and_then(|s| s.current_block);
     let lines: Vec<Line> = cache
         .blocks
         .iter()
@@ -1539,6 +1537,11 @@ mod tests {
         assert_eq!(current_match_shows(&mut app, 100, 20), (true, true));
         press(&mut app, "<leader>h/note<CR>");
         assert_eq!(current_match_shows(&mut app, 100, 20), (true, true));
+        // A link definition above an alert draws nothing: not its label.
+        let text = "intro\n\n[ref]: https://x.y/warning\n\n> [!WARNING]\n> careful\n";
+        let mut app = reading(text, 100, 20);
+        press(&mut app, "/warning<CR>");
+        assert_eq!(current_match_shows(&mut app, 100, 20), (true, false));
     }
 
     #[test]

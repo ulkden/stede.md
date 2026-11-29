@@ -46,7 +46,7 @@ target/release/stede docs/ux-test/fixtures/tour.md
 
 - 7.7 (F13): type `/(x` and press `Enter`. The status line says only `pattern not found: (x`.
 
-**Owner's decisions (2026-11-29):** the recommendations below are accepted, except for Q1 and Q5. There the current behavior is what's wanted, so their recommendations aren't taken up and nothing changes. The fixes are steps 12 to 15 in [`phase-1.md`](../phase-1.md). The tables below describe the build tested (`dd971a0`).
+**Owner's decisions (2026-11-29):** the recommendations below are accepted, except for Q1 and Q5. There the current behavior is what's wanted, so their recommendations aren't taken up and nothing changes. The fixes are steps 12 to 15 in [`phase-1.md`](../phase-1.md). The first run's section verdicts describe the build tested (`dd971a0`). The findings and questions tables also take in the retest.
 
 **Waiting on the owner:** the usability round in [`usability.md`](usability.md), and F16, F18, Q12 and Q13 from the [retest](#retest-2026-11-29-a6edfb6).
 
@@ -106,7 +106,7 @@ For later heading work: Ghostty and iTerm2 both drop the text inside an OSC 66 s
 | Q10 | When Raw is on its last page, should Rendered still show the block at Raw's top? | 7 | Accepted: step 14 |
 | Q11 | Should the 16-color fallback keep hues apart rather than take the nearest color (F15)? | 9 | Accepted: step 13 |
 | Q12 | Should a CJK word in a table cell count as a word for the plain-rows fallback? | Retest, 5 | Open |
-| Q13 | After `Enter` in the rendered pane, should Rendered stay where it was (F17)? | Retest, 6 | Partly settled: option (b) is back, as F17’s fix. Option (a) is for the owner |
+| Q13 | After `Enter` in the rendered pane, should Rendered stay where it was (F17)? | Retest, 6 | Partly settled: F17’s fix is (b), except that neither pane leads until a scroll or search. Option (a) is for the owner |
 
 ## Observations
 
@@ -453,7 +453,7 @@ The owner's notes for section 10 of the old plan (now [`usability.md`](usability
 ### Main session's review of the retest
 
 - Reproduced F17 and F19 in a separate tmux harness. F17 was a regression from a review fix in #20; both are fixed in the pull request that records this retest, and rechecked the same way, with a test for each. The verdicts below are for `a6edfb6`, before those two fixes.
-- **F17's fix** restores what `dd971a0` did, Q13's option (b): `Enter` leaves Rendered where it is. Until a scroll or a search brings them together, each pane keeps its own place through resizes and folds, so going back restores both.
+- **F17's fix** is Q13's option (b) with one difference: `Enter` leaves Rendered where it is, as `dd971a0` did, but Raw doesn't take over as leader. Until a scroll or a search brings them together, neither follows the other: each keeps its own place through resizes, folds and reloads of the file, so going back restores both.
 - **Left for the owner:** F16 (emoji sequences split in Raw; fixing it means wrapping by grapheme cluster, likely with a new dependency), F18 (Rendered's place is only close after a resize, within about a row), Q12, and whether to go further than (b) on Q13.
 - The other rerun cases and the exploration weren't repeated by the main session.
 
