@@ -417,8 +417,14 @@ impl App {
                         }
                         self.search_at = None;
                         self.showing_match = false;
-                        // Panes left apart stay so through a reload.
-                        if old.is_none() || self.lead.is_some() {
+                        // Panes left apart stay so only if nothing changed: the
+                        // rendered pane's place is a block's number, which
+                        // after an edit may be other text.
+                        let unchanged = self.doc.as_ref().is_some_and(|new| {
+                            old.as_ref()
+                                .is_some_and(|o| o.text == new.text && o.model == new.model)
+                        });
+                        if !(unchanged && self.lead.is_none()) {
                             self.lead = Some(PaneId::Raw);
                         }
                         let (_, width) = self.raw_columns();
@@ -572,15 +578,17 @@ impl App {
         self.lead = before.lead;
     }
 
-    /// Whether panes left apart stay so: a key that didn't move its own
-    /// pane (`k` at the top) doesn't drag the other one to it.
-    fn stays_apart(&self, before: &Marks, pane: PaneId) -> bool {
+    /// Whether panes left apart stay so: a scroll that didn't move its own
+    /// pane (`k` at the top) doesn't drag the other one to it. `gg` and `G`
+    /// ask for a place, so they bring both there.
+    fn stays_apart(&self, action: &str, before: &Marks, pane: PaneId) -> bool {
         let now = self.marks();
         let moved = match pane {
             PaneId::Rendered => now.rendered.0 != before.rendered.0,
             _ => now.raw.map(|r| r.0) != before.raw.map(|r| r.0),
         };
-        before.lead.is_none() && !moved
+        let go_to = matches!(action, "view.top" | "view.bottom");
+        before.lead.is_none() && !moved && !go_to
     }
 
     /// Whether the rendered pane has a layout of the open document.
@@ -897,13 +905,13 @@ impl App {
                     // A counted G already put the raw pane on its line.
                     if self.scroll_rendered(&action.name, times, count) {
                         self.lead = Some(PaneId::Raw);
-                    } else if !self.stays_apart(&before, PaneId::Rendered) {
+                    } else if !self.stays_apart(&action.name, &before, PaneId::Rendered) {
                         self.raw_follow_rendered();
                         self.lead = Some(PaneId::Rendered);
                     }
                 } else {
                     self.scroll_raw(&action.name, times, count);
-                    if !self.stays_apart(&before, PaneId::Raw) {
+                    if !self.stays_apart(&action.name, &before, PaneId::Raw) {
                         self.lead = Some(PaneId::Raw);
                         self.rendered_follow_raw();
                     }
@@ -1100,9 +1108,9 @@ impl App {
         let height = self.raw_height();
         let at_match = self.at_search_place();
         self.rendered.set_layout(generation, width, heights, height);
-        // A new document starts where the raw pane is; a new width (a resize,
-        // a pane folded or opened) re-syncs from the pane last moved, so
-        // going back to a width restores the place exactly.
+        // A new or changed document starts where the raw pane is; a new
+        // width (a resize, a pane folded or opened) re-syncs from the pane
+        // last moved, so going back to a width restores the place exactly.
         // Which pane leads a new document was settled as it loaded.
         if (new_doc || resized) && self.lead == Some(PaneId::Raw) {
             self.rendered_resync();
@@ -2606,22 +2614,24 @@ mod tests {
     }
 
     #[test]
-    fn a_reload_leaves_panes_apart_as_they_were() {
+    fn a_save_that_changes_nothing_leaves_panes_apart() {
         let line = words();
         let mut app = apart(&line);
         let was = places(&app);
-        // The file saved by another program, unchanged but for its end.
-        let longer = format!("{line}more");
-        let mut again = document("/p/a.md", &longer);
-        again.model = app.view().rendered.model.unwrap().clone();
-        app.handle_event(ServiceEvent::Opened {
-            path: "/p/a.md".into(),
-            result: Ok(again),
-        });
-        frame(&mut app, 150, 38, &longer);
-        let now = places(&app);
-        assert_eq!(now.0, was.0);
-        assert!(now.1.1.abs_diff(was.1.1) <= 1, "{was:?} became {now:?}");
+        let reload = |app: &mut App, text: &str| {
+            let mut again = document("/p/a.md", text);
+            again.model = app.view().rendered.model.unwrap().clone();
+            app.handle_event(ServiceEvent::Opened {
+                path: "/p/a.md".into(),
+                result: Ok(again),
+            });
+            frame(app, 150, 38, text);
+        };
+        reload(&mut app, &line);
+        assert_eq!(places(&app), was);
+        // An edit may have moved the blocks: follow the raw pane again.
+        reload(&mut app, &format!("new first words {line}"));
+        assert_eq!(places(&app), (0, (0, 0)));
     }
 
     #[test]
@@ -2629,8 +2639,8 @@ mod tests {
         let line = words();
         let mut app = apart(&line);
         let was = places(&app);
-        // The raw pane is at the top: `k` and `gg` move nothing.
-        for keys in ["k", "gg"] {
+        // The raw pane is at the top: `k` and `<C-u>` move nothing.
+        for keys in ["k", "<C-u>"] {
             press(&mut app, keys);
             frame(&mut app, 150, 38, &line);
             assert_eq!(places(&app), was, "{keys}");
@@ -2643,6 +2653,10 @@ mod tests {
         // One that moves it brings the other along.
         press(&mut app, "j");
         assert!(places(&app).1.1 < was.1.1);
+        // `gg` asks for the top, so both go there, moved or not.
+        let mut app = apart(&line);
+        press(&mut app, "gg");
+        assert_eq!(places(&app), (0, (0, 0)));
     }
 
     #[test]

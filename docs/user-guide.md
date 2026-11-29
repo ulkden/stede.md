@@ -66,7 +66,7 @@ A pane can be **open**, **folded** to a thin strip at its edge, or **off**. Movi
 | `gg`, `G` | Go to the top or the end. With a count, go to that line: `50G` |
 | `/`, `?` | Search forward or backward |
 | `n`, `N` | Next or previous match |
-| `Enter` (rendered pane) | Show the top block's source in the raw pane, and move focus there (opening it if folded). The rendered pane stays where it is until you scroll or search |
+| `Enter` (rendered pane) | Show the top block's source in the raw pane, and move focus there (opening it if folded). The rendered pane stays where it is until you scroll or search, or the file's text changes |
 
 Counts work as in Vim: `5j` scrolls five lines, and `3n` goes three matches on.
 

@@ -69,7 +69,7 @@ Each step is one PR through the review loop.
   - The raw pane wraps by words: it breaks after a space or tab, or beside a wide character (CJK, emoji). A word wider than the pane splits by cells. The space between two words may hang past the edge, so it doesn't start the next row
   - Drawing, scrolling and search use the same rows
   - Front matter and raw HTML wrap by words in the rendered pane. Code blocks there still wrap at the cell
-  - A resize, a fold or the line-number toggle keeps the place: the raw pane keeps the same text in its top row, the rendered pane the same share of its top block. The pane last scrolled leads and the other follows. After `Enter` in the rendered pane, neither does until a scroll or search: each keeps its own place. Going back restores both exactly
+  - A resize, a fold or the line-number toggle keeps the place: the raw pane keeps the same text in its top row, the rendered pane the same share of its top block. The pane last scrolled leads and the other follows. After `Enter` in the rendered pane, neither does until a scroll, a search or an edit to the file: each keeps its own place. Going back restores both exactly
 - [x] **13. The rendered pane and colors** (Q3, Q8, Q9, Q11, F8)
   - Level 1 and 2 headings keep their rule and lose the underline. Reword case 5.1 to match
   - Each alert kind has its own theme slot (`md.alert.note`, `.tip`, `.important`, `.warning`, `.caution`), with a distinct default in each theme. Fix the user guide's slot table, which gives the alerts' bar to `md.quote` (F11)
