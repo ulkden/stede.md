@@ -196,7 +196,7 @@ A color is `#rrggbb`, `#rgb`, `default` (the terminal's own), or an ANSI name (`
 
 | Slot | Colors |
 | --- | --- |
-| `ui.accent` | Focused pane border and title, window borders, keys in the cheat sheet, links and list markers |
+| `ui.accent` | Focused pane border and title, window borders, keys in the cheat sheet, folder names in the tree, the search count, links and list markers |
 | `ui.border` | Borders of unfocused panes |
 | `ui.dim` | Secondary text: actions in the cheat sheet, window footers |
 | `ui.strip.fg`, `ui.strip.bg` | A folded pane's strip |

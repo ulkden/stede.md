@@ -5,7 +5,7 @@
 //! type. Terminal-specific choices, such as downgrading RGB on terminals
 //! without truecolor, belong to the front end.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
 
@@ -131,6 +131,8 @@ pub const SLOTS: &[(&str, &str)] = &[
 pub struct Theme {
     name: String,
     colors: BTreeMap<&'static str, Color>,
+    /// Slots set on top of the built-in theme: the user's choices.
+    overridden: BTreeSet<&'static str>,
 }
 
 /// The built-in themes, by name.
@@ -197,6 +199,7 @@ impl Theme {
         let mut theme = Theme {
             name: name.to_owned(),
             colors: BTreeMap::new(),
+            overridden: BTreeSet::new(),
         };
         for (slot, color) in colors {
             theme
@@ -204,6 +207,8 @@ impl Theme {
                 .expect("built-in slots exist");
         }
         debug_assert_eq!(theme.colors.len(), SLOTS.len(), "{name} sets every slot");
+        // What's set so far is the theme itself.
+        theme.overridden.clear();
         Some(theme)
     }
 
@@ -216,6 +221,12 @@ impl Theme {
         self.colors.get(slot).copied().unwrap_or(Color::Default)
     }
 
+    /// Whether a slot was set on top of the built-in theme, so a front end
+    /// that picks its own colors for a theme leaves this one as set.
+    pub fn is_overridden(&self, slot: &str) -> bool {
+        self.overridden.contains(slot)
+    }
+
     /// Sets one slot. Fails for a slot no theme has.
     pub fn set(&mut self, slot: &str, color: Color) -> Result<(), String> {
         let (known, _) = SLOTS
@@ -223,6 +234,7 @@ impl Theme {
             .find(|(s, _)| *s == slot)
             .ok_or_else(|| format!("unknown theme slot {slot:?}"))?;
         self.colors.insert(known, color);
+        self.overridden.insert(known);
         Ok(())
     }
 }
@@ -268,5 +280,7 @@ mod tests {
         assert!(t.set("ui.accent", Color::Ansi(1)).is_ok());
         assert_eq!(t.get("ui.accent"), Color::Ansi(1));
         assert!(t.set("ui.nope", Color::Ansi(1)).is_err());
+        assert!(t.is_overridden("ui.accent"));
+        assert!(!t.is_overridden("md.code"), "the theme's own");
     }
 }

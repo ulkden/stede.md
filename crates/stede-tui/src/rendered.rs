@@ -420,7 +420,9 @@ fn wrap_spans(pieces: &[(String, Style)], width: usize) -> Vec<Vec<Span<'static>
         .map(|i| {
             i > 0 && {
                 let (before, this) = (&tokens[i - 1], &tokens[i]);
-                !before.2 && !this.2 && !wide(&before.0) && !wide(&this.0) && !breaks.contains(&i)
+                let words = !before.2 && !this.2 && !wide(&before.0) && !wide(&this.0);
+                // `breaks` is sorted, as pushed: a long paragraph has many.
+                words && breaks.binary_search(&i).is_err()
             }
         })
         .collect();

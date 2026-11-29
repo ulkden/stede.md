@@ -90,19 +90,17 @@ impl ColorSupport {
 impl Theme {
     /// The shell's colors from the core theme.
     pub fn from_core(theme: &stede_core::theme::Theme, support: ColorSupport) -> Self {
-        let builtin = stede_core::theme::Theme::builtin(theme.name());
         let get = |slot| {
-            let color = theme.get(slot);
             // In 16 colors, a built-in theme's own colors take the values
             // chosen for them: the nearest ones turn most to gray. A color
             // the user set takes the nearest.
             if support == ColorSupport::Ansi16
-                && builtin.as_ref().is_some_and(|b| b.get(slot) == color)
+                && !theme.is_overridden(slot)
                 && let Some(chosen) = builtin_16(theme.name(), slot)
             {
                 return chosen;
             }
-            to_color(color, support)
+            to_color(theme.get(slot), support)
         };
         Self {
             accent: get("ui.accent"),
@@ -156,7 +154,7 @@ fn builtin_16(theme: &str, slot: &str) -> Option<Color> {
         ("md.rule", Some(8), Some(8)),
         ("md.meta", Some(8), Some(8)),
         ("search.match", Some(4), Some(6)),
-        ("search.current", Some(1), Some(3)),
+        ("search.current", Some(1), Some(11)),
     ];
     let (_, dark, light) = SLOTS.iter().find(|(s, ..)| *s == slot)?;
     let index = match theme {
@@ -976,6 +974,31 @@ mod tests {
         let t = Theme::from_core(&core, ColorSupport::Ansi16);
         assert_eq!(t.code, Color::Indexed(9));
         assert_eq!(t.quote, Color::Indexed(5), "the rest keep theirs");
+        // Even one that repeats the theme's own value: it was still set.
+        let mut core = Core::default();
+        let same = core.get("md.code");
+        core.set("md.code", same).unwrap();
+        let t = Theme::from_core(&core, ColorSupport::Ansi16);
+        assert_eq!(t.code, to_color(same, ColorSupport::Ansi16));
+    }
+
+    #[test]
+    fn no_text_color_vanishes_into_a_search_highlight_in_16_colors() {
+        use stede_core::theme::{BUILTIN_THEMES, SLOTS};
+        for name in BUILTIN_THEMES {
+            let color = |slot| builtin_16(name, slot).unwrap();
+            for lit in ["search.match", "search.current"] {
+                for (slot, _) in SLOTS {
+                    // Backgrounds, and text that search never lights.
+                    let skip = slot.ends_with(".bg")
+                        || slot.starts_with("search.")
+                        || slot.starts_with("ui.");
+                    assert!(skip || color(slot) != color(lit), "{name}: {slot} on {lit}");
+                }
+                // Links and list markers are drawn in the accent color.
+                assert_ne!(color("ui.accent"), color(lit), "{name}: links on {lit}");
+            }
+        }
     }
 
     #[test]
