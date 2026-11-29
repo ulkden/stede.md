@@ -71,6 +71,14 @@ pub struct AppOptions {
     pub file: Option<PathBuf>,
 }
 
+/// A snapshot of the reader panes' places (see `App::marks`).
+#[derive(Clone, Copy)]
+struct Marks {
+    raw: Option<((usize, usize), (usize, usize))>,
+    rendered: ((usize, usize), (usize, usize, usize)),
+    lead: PaneId,
+}
+
 /// The editor state a front end drives.
 #[derive(Debug)]
 pub struct App {
@@ -496,6 +504,29 @@ impl App {
         }
     }
 
+    /// Where both reader panes are, with what a resize would go back to.
+    fn marks(&self) -> Marks {
+        Marks {
+            raw: self.doc.as_ref().map(|d| (d.position(), d.place())),
+            rendered: (self.rendered.position(), self.rendered.place()),
+            lead: self.lead,
+        }
+    }
+
+    /// A scroll key that moved neither pane (`j` at the end) changes nothing:
+    /// not the places a resize goes back to, nor which pane leads.
+    fn keep_marks_if_unmoved(&mut self, before: Marks) {
+        let now = self.marks();
+        if now.raw.map(|r| r.0) != before.raw.map(|r| r.0) || now.rendered.0 != before.rendered.0 {
+            return;
+        }
+        if let (Some(doc), Some((_, place))) = (self.doc.as_mut(), before.raw) {
+            doc.restore_place(place);
+        }
+        self.rendered.restore_place(before.rendered.1);
+        self.lead = before.lead;
+    }
+
     /// Whether the rendered pane has a layout of the open document.
     fn rendered_is_loaded(&self) -> bool {
         self.doc
@@ -806,6 +837,7 @@ impl App {
                 // The focused reader pane scrolls; the other one follows.
                 // Sizes first: a fold since the last frame moves the place.
                 self.reflow();
+                let before = self.marks();
                 if self.layout.focus() == PaneId::Rendered {
                     // A counted G already put the raw pane on its line.
                     if self.scroll_rendered(&action.name, times, count) {
@@ -820,6 +852,7 @@ impl App {
                     self.rendered_follow_raw();
                 }
                 self.sync_ends();
+                self.keep_marks_if_unmoved(before);
             }
             "tree.toggle_hidden" | "tree.toggle_ignored" => {
                 let mut filter = self.tree_filter;
@@ -996,6 +1029,7 @@ impl App {
         let new_doc = self.rendered.generation != generation;
         let resized = self.rendered.width != width;
         let height = self.raw_height();
+        let at_match = self.at_search_place();
         self.rendered.set_layout(generation, width, heights, height);
         // A new document starts where the raw pane is; a new width (a resize,
         // a pane folded or opened) re-syncs from the pane last moved, so
@@ -1009,6 +1043,16 @@ impl App {
             self.raw_follow_rendered();
         }
         self.sync_ends();
+        if at_match {
+            self.search_at = self.doc.as_ref().map(Doc::position);
+        }
+    }
+
+    /// Whether the raw pane is still where the last search jump left it.
+    fn at_search_place(&self) -> bool {
+        self.doc
+            .as_ref()
+            .is_some_and(|d| self.search_at == Some(d.position()))
     }
 
     /// At the end of one reader pane, the other goes to its end too: the
@@ -2236,6 +2280,53 @@ mod tests {
         press(&mut app, "n");
         let next = app.view().search.unwrap().position.unwrap();
         assert_eq!(next.0, at.0 % at.1 + 1);
+    }
+
+    #[test]
+    fn a_key_that_moves_nothing_keeps_the_place_a_resize_returns_to() {
+        // Enough lines for a second page, and a taller screen that holds more.
+        let text: String = (1..=60).map(|i| format!("{i}\n")).collect();
+        let mut app = App::new(AppOptions {
+            file: Some("/p/a.md".into()),
+            ..AppOptions::default()
+        });
+        app.resize(80, 12);
+        opened(&mut app, "/p/a.md", &text);
+        press(&mut app, "40G");
+        app.resize(80, 40);
+        let tall = app.view().raw.lines[0].0;
+        assert!(tall < 40, "the last page moved it up to {tall}");
+        for keys in ["j", "G", "<C-l>jG<C-h>"] {
+            press(&mut app, keys);
+            app.resize(80, 40);
+        }
+        app.resize(80, 12);
+        assert_eq!(app.view().raw.lines[0].0, 40);
+        // A key that does move sets a new place.
+        app.resize(80, 40);
+        press(&mut app, "k");
+        app.resize(80, 12);
+        assert_eq!(app.view().raw.lines[0].0, tall - 1);
+    }
+
+    #[test]
+    fn n_steps_on_when_a_new_layout_moves_the_raw_pane_again() {
+        let line = words();
+        // Rendered heights that don't track the wrapping, so the raw pane
+        // lands elsewhere once the new layout replaces the old.
+        for rows in [7, 13, 31, 97] {
+            let mut app = long_line_app(&line);
+            press(&mut app, "/word4.. <CR>");
+            let at = app.view().search.unwrap().position.unwrap();
+            press(&mut app, "<C-l>");
+            press(&mut app, "jk");
+            app.resize(70, 30);
+            let generation = app.view().rendered.generation;
+            app.set_rendered_layout(generation, 31, vec![rows]);
+            press(&mut app, "n");
+            let next = app.view().search.unwrap().position.unwrap();
+            assert_eq!(next.0, at.0 % at.1 + 1, "{rows} rows");
+        }
     }
 
     #[test]

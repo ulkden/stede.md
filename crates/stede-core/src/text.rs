@@ -11,6 +11,7 @@
 //! side of a wide character. A word wider than a whole row splits by cells.
 //! Up to [`HANG`] spaces after a full row stay on it, past the edge (a front
 //! end clips them), so a row doesn't start with the space between two words.
+//! Spaces at the end of a line wrap instead, so they can be seen.
 //! [`wrap_cells`] breaks at the exact cell instead, for code.
 
 use unicode_width::UnicodeWidthChar;
@@ -56,6 +57,13 @@ fn word_width(rest: &str, limit: usize) -> usize {
     total
 }
 
+/// Whether `rest` is only a few spaces or tabs: the end of a line, not the
+/// gap before a word.
+fn ends_in_spaces(rest: &str) -> bool {
+    let mut chars = rest.chars();
+    chars.by_ref().take(HANG).all(|c| c == ' ' || c == '\t') && chars.next().is_none()
+}
+
 /// Walks `line` as it wraps at `width`, calling `visit(row, shown, at)` for
 /// each character drawn: its row, what shows, and its byte offset in `line`
 /// (a tab's spaces all point at the tab). Stops when `visit` says so.
@@ -97,7 +105,11 @@ fn walk(
                 false
             } else if space {
                 let past = col + w > width;
-                let hangs = past && col >= width && (hanging || col < width + HANG);
+                // Spaces that end the line don't hang: they stay in view.
+                let hangs = past
+                    && col >= width
+                    && (hanging || col < width + HANG)
+                    && !ends_in_spaces(&line[at + c.len_utf8()..]);
                 hanging |= hangs;
                 past && !hangs
             } else if wide || may_break {
@@ -252,6 +264,9 @@ mod tests {
         // The space between two words hangs; two after a sentence do too.
         assert_eq!(wrap("abc def", 3), ["abc ", "def"]);
         assert_eq!(wrap("end.  Next", 4), ["end.  ", "Next"]);
+        // Spaces that end the line wrap into view, as a match on them must.
+        assert_eq!(wrap("abc  ", 3), ["abc", "  "]);
+        assert_eq!(wrap("abc ", 3), ["abc", " "]);
         // Past that, spaces wrap like anything else.
         assert_eq!(wrap("abc    d", 3), ["abc  ", "  d"]);
         // A word wider than a row starts on its own, then splits by cells.

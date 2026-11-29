@@ -55,6 +55,16 @@ impl Rendered {
         self.clamp(height);
     }
 
+    /// The place a resize goes back to, to put back with
+    /// [`Rendered::restore_place`] when a key turns out to move nothing.
+    pub fn place(&self) -> (usize, usize, usize) {
+        self.place
+    }
+
+    pub fn restore_place(&mut self, place: (usize, usize, usize)) {
+        self.place = place;
+    }
+
     /// Remembers where the pane is now as its place.
     fn keep(&mut self) {
         self.place = (self.block, self.row, self.rows_of(self.block));
@@ -148,13 +158,7 @@ impl Rendered {
                 break;
             }
         }
-        // A key that moves nothing leaves the place a resize goes back to.
-        let was = self.position();
-        let place = self.place;
         self.set_position(block, row, height);
-        if self.position() == was {
-            self.place = place;
-        }
     }
 
     /// Follows the raw pane: shows `block`, `into` of its `total` raw rows
@@ -222,18 +226,6 @@ mod tests {
         assert_eq!(r.position(), (1, 3));
         r.set_layout(1, 40, vec![2, 30, 8], 4);
         assert_eq!(r.position(), (1, 17));
-    }
-
-    #[test]
-    fn a_scroll_that_moves_nothing_keeps_the_place() {
-        let mut r = Rendered::default();
-        r.set_layout(1, 40, vec![20], 4);
-        r.set_position(0, 15, 4);
-        r.reflow(10);
-        assert_eq!(r.position(), (0, 10), "the last page moves it up");
-        r.scroll_rows(3, 10);
-        r.reflow(4);
-        assert_eq!(r.position(), (0, 15));
     }
 
     #[test]

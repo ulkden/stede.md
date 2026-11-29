@@ -161,6 +161,16 @@ impl Doc {
         true
     }
 
+    /// The place a resize goes back to, to put back with [`Doc::restore_place`]
+    /// when a key turns out to move nothing.
+    pub fn place(&self) -> (usize, usize) {
+        self.place
+    }
+
+    pub fn restore_place(&mut self, place: (usize, usize)) {
+        self.place = place;
+    }
+
     /// Takes over another load's place, so reading goes on where it was.
     pub fn keep_place(&mut self, old: &Doc, width: usize, height: usize) {
         self.place = old.place;
@@ -205,10 +215,7 @@ impl Doc {
                 }
             }
         }
-        // A key that moves nothing leaves the place a resize goes back to.
-        if self.clamped(line, row, width, height) != (self.top, self.top_row) {
-            self.set_position(line, row, width, height);
-        }
+        self.set_position(line, row, width, height);
     }
 
     pub fn line_count(&self) -> usize {
@@ -393,23 +400,6 @@ mod tests {
         assert_eq!(d.position(), (2, 0));
         d.reflow(80, 4);
         assert_eq!(d.position(), (6, 0));
-    }
-
-    #[test]
-    fn a_scroll_that_moves_nothing_keeps_the_place() {
-        let text: String = (1..=10).map(|i| format!("{i}\n")).collect();
-        let mut d = doc(&text, vec![]);
-        d.set_position(6, 0, 80, 4);
-        d.reflow(80, 8);
-        d.scroll_rows(1, 80, 8);
-        assert_eq!(d.position(), (2, 0), "already on the last page");
-        d.reflow(80, 4);
-        assert_eq!(d.position(), (6, 0));
-        // A scroll that does move sets a new place.
-        d.reflow(80, 8);
-        d.scroll_rows(-1, 80, 8);
-        d.reflow(80, 4);
-        assert_eq!(d.position(), (1, 0));
     }
 
     #[test]
