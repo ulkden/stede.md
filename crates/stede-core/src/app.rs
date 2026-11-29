@@ -44,6 +44,10 @@ fn printable(key: Key) -> Option<char> {
 /// wrapped rows, so a key never walks thousands of lines.
 const ROW_SHARE_LINES: usize = 512;
 
+/// A search jump into a block bigger than this keeps the estimate: finding
+/// the match's exact row would take too long for a key.
+const REVEAL_BYTES: usize = 64 << 10;
+
 /// How long to wait for the next key of an ambiguous sequence (Vim's `timeoutlen`).
 pub const DEFAULT_KEY_TIMEOUT: Duration = Duration::from_millis(1000);
 
@@ -78,8 +82,14 @@ pub struct AppOptions {
 pub struct Reveal {
     /// The rendered block holding it.
     pub block: usize,
-    /// How many of the block's drawn matches come before it.
-    pub nth: usize,
+    /// Which of the block's drawn matches it is, from 0, as far as the
+    /// source tells: `None` if it seems not to be drawn.
+    pub nth: Option<usize>,
+    /// How many matches the source says the block draws. If the layout has
+    /// another number, `nth` can't be trusted.
+    pub total: usize,
+    /// The row of the block it's probably near.
+    pub near: usize,
     /// The search's pattern, whether or not its matches are lit.
     pub regex: regex::Regex,
 }
@@ -1077,7 +1087,6 @@ impl App {
         // going back to a width restores the place exactly.
         if new_doc {
             self.lead = PaneId::Raw;
-            self.showing_match = false;
         }
         if new_doc || (resized && self.lead == PaneId::Raw) {
             self.rendered_resync();
@@ -1146,19 +1155,23 @@ impl App {
             .map_or(0, |l| crate::text::row_at(l, width, m.start));
         // The estimate puts the match at the top, as far as shares tell.
         // The front end then says which row it's really on.
-        self.reveal = self.reveal_for(m.line);
-        self.rendered_follow(m.line, row);
+        let near = self.rendered_follow(m.line, row);
+        self.reveal = self.reveal_for(m.line, near);
     }
 
-    /// What to look for to place the current match (on line `at`, 0-based)
-    /// exactly, if the rendered pane draws it.
-    fn reveal_for(&self, at: usize) -> Option<Reveal> {
+    /// What to look for to place the current match (on line `at`, 0-based,
+    /// probably near row `near` of its block) exactly.
+    fn reveal_for(&self, at: usize, near: usize) -> Option<Reveal> {
         let (doc, search) = (self.doc.as_ref()?, self.search.as_ref()?);
         let block = doc.model.block_at_line(at + 1)?;
         let source = doc.model.blocks[block].source;
-        // A huge block's rows follow its lines, so the estimate is close,
-        // and searching all of them would hold up typing.
-        if !source.contains(at + 1) || source.end - source.start >= ROW_SHARE_LINES {
+        let lines = source.start - 1..source.end;
+        // A huge block's rows roughly follow its lines, so the estimate is
+        // fair, and searching all of it would hold up typing.
+        if !source.contains(at + 1)
+            || lines.len() > ROW_SHARE_LINES
+            || doc.bytes_in(lines.clone()) > REVEAL_BYTES
+        {
             return None;
         }
         // Markdown draws a link's text, not its address. Code, front matter
@@ -1169,20 +1182,23 @@ impl App {
         );
         // Each line's links are found once, however many matches it has.
         let mut found: Option<(usize, Vec<std::ops::Range<usize>>)> = None;
-        let nth = search.drawn_since(source.start - 1, |line, byte| {
+        let (nth, total) = search.count_in(lines, |line, byte| {
             if !links {
                 return false;
             }
             if found.as_ref().is_none_or(|(l, _)| *l != line) {
                 found = Some((line, doc.line(line).map_or_else(Vec::new, link_targets)));
             }
-            found
-                .as_ref()
-                .is_some_and(|(_, r)| r.iter().any(|r| r.contains(&byte)))
-        })?;
+            found.as_ref().is_some_and(|(_, ranges)| {
+                let after = ranges.partition_point(|r| r.end <= byte);
+                ranges.get(after).is_some_and(|r| r.contains(&byte))
+            })
+        });
         Some(Reveal {
             block,
             nth,
+            total,
+            near,
             regex: search.regex().clone(),
         })
     }
@@ -1222,17 +1238,17 @@ impl App {
     }
 
     /// Puts the rendered pane at the place matching row `row` of source
-    /// line `top` (0-based).
-    fn rendered_follow(&mut self, top: usize, row: usize) {
+    /// line `top` (0-based). Returns the row of the block it aimed for.
+    fn rendered_follow(&mut self, top: usize, row: usize) -> usize {
         let height = self.raw_height();
         let (_, width) = self.raw_columns();
         let Some(doc) = self.doc.as_mut() else {
-            return;
+            return 0;
         };
         let line = top + 1;
         let Some(block) = doc.model.block_at_line(line) else {
             self.rendered.set_position(0, 0, height);
-            return;
+            return 0;
         };
         let source = doc.model.blocks[block].source;
         if source.contains(line) {
@@ -1241,17 +1257,17 @@ impl App {
             if lines > ROW_SHARE_LINES {
                 // A huge block (a log read as one code block): share by
                 // lines, which costs the same however long it is.
-                self.rendered.follow(block, top - first, lines, height);
+                self.rendered.follow(block, top - first, lines, height)
             } else {
                 let into = (first..top).map(|i| doc.rows(i, width)).sum::<usize>() + row;
                 let total = (first..source.end)
                     .map(|i| doc.rows(i, width))
                     .sum::<usize>();
-                self.rendered.follow(block, into, total, height);
+                self.rendered.follow(block, into, total, height)
             }
         } else {
             // Between blocks: the next block's top.
-            self.rendered.follow(block, 0, 1, height);
+            self.rendered.follow(block, 0, 1, height)
         }
     }
 

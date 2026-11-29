@@ -82,16 +82,21 @@ fn has_capital(pattern: &str) -> bool {
     false
 }
 
-/// The byte ranges of `line` that Markdown links don't draw: a link's
-/// address (`](…)`) or reference label (`][…]`).
+/// The byte ranges of `line` that Markdown links probably don't draw: a
+/// link's address (`](…)`) or reference label (`][…]`). In order. A guess:
+/// text such as `grid[row][col]` looks the same, so what's counted with it
+/// must be checked against what's drawn.
 pub fn link_targets(line: &str) -> Vec<std::ops::Range<usize>> {
     let bytes = line.as_bytes();
     let mut ranges = Vec::new();
     let mut i = 0;
+    // Once an opener of a kind finds no end, stop looking for that kind:
+    // rescanning the rest of a long line for each would stall.
+    let (mut no_paren, mut no_bracket) = (false, false);
     while i + 1 < bytes.len() {
         let close = match (bytes[i], bytes[i + 1]) {
-            (b']', b'(') => b')',
-            (b']', b'[') => b']',
+            (b']', b'(') if !no_paren => b')',
+            (b']', b'[') if !no_bracket => b']',
             _ => {
                 i += 1;
                 continue;
@@ -116,6 +121,11 @@ pub fn link_targets(line: &str) -> Vec<std::ops::Range<usize>> {
             ranges.push(start..end);
             i = end + 1;
         } else {
+            if close == b')' {
+                no_paren = true;
+            } else {
+                no_bracket = true;
+            }
             i = start;
         }
     }
@@ -249,21 +259,29 @@ impl Search {
         self.current.map(|i| self.matches[i])
     }
 
-    /// Which of the drawn matches on lines from `first` (0-based) the
-    /// current one is, counting from 0. A match `hidden` (by line and byte)
-    /// isn't drawn: it isn't counted, and if the current one is hidden,
-    /// there's `None`. `hidden` is called in document order.
-    pub fn drawn_since(
+    /// Counts the matches on lines `lines` (0-based) that aren't `hidden`
+    /// (by line and byte), and which of them the current one is, from 0:
+    /// `None` if it's hidden or elsewhere. `hidden` is called in document
+    /// order.
+    pub fn count_in(
         &self,
-        first: usize,
+        lines: std::ops::Range<usize>,
         mut hidden: impl FnMut(usize, usize) -> bool,
-    ) -> Option<usize> {
-        let current = self.current?;
-        let from = self.matches.partition_point(|m| m.line < first);
-        let before = self.matches.get(from..current)?;
-        let drawn = before.iter().filter(|m| !hidden(m.line, m.start)).count();
-        let m = self.matches[current];
-        (!hidden(m.line, m.start)).then_some(drawn)
+    ) -> (Option<usize>, usize) {
+        let from = self.matches.partition_point(|m| m.line < lines.start);
+        let (mut current, mut total) = (None, 0);
+        for (i, m) in self.matches.iter().enumerate().skip(from) {
+            if m.line >= lines.end {
+                break;
+            }
+            if !hidden(m.line, m.start) {
+                if self.current == Some(i) {
+                    current = Some(total);
+                }
+                total += 1;
+            }
+        }
+        (current, total)
     }
 
     /// Forgets the current match, so the next step starts from a line
@@ -358,6 +376,11 @@ mod tests {
         let hidden: Vec<&str> = link_targets(line).into_iter().map(|r| &line[r]).collect();
         assert_eq!(hidden, ["http://c.d/(e)", "h", "j"]);
         assert!(link_targets("plain (text) [here]").is_empty());
+        // Thousands of unclosed openers are one pass, not one each.
+        let line = "](".repeat(200_000);
+        let start = std::time::Instant::now();
+        assert!(link_targets(&line).is_empty());
+        assert!(start.elapsed() < std::time::Duration::from_millis(200));
     }
 
     #[test]

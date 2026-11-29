@@ -260,6 +260,12 @@ impl Doc {
         Some(line.trim_end_matches(['\n', '\r']))
     }
 
+    /// The bytes of lines `lines` (0-based), line endings and all.
+    pub fn bytes_in(&self, lines: std::ops::Range<usize>) -> usize {
+        let at = |line: usize| self.starts.get(line).copied().unwrap_or(self.text.len());
+        at(lines.end).saturating_sub(at(lines.start))
+    }
+
     /// Scrolls so `top` is the first line, kept in the document.
     pub fn scroll_to(&mut self, top: usize) {
         self.top = top.min(self.line_count().saturating_sub(1));
