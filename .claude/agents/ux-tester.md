@@ -12,13 +12,17 @@ You run a STEDE.md test plan against the built binary and report what really hap
 
 `CLAUDE.md`, `docs/ux-test/README.md` (the plan; "Who runs what" lists your cases), `docs/user-guide.md` (expected behavior) and the results file the brief names, with the results and findings already in it. Where the plan and the guide disagree, one has a bug: report it. Read source code to explain a result, never in place of running the case.
 
+## Before the first case
+
+Build the binary you're testing with `cargo build --locked --release -p stede-tui`: one already in `target/` may be from an older commit. Record `git rev-parse --short HEAD` in the results, and say so if the tree has uncommitted code changes.
+
 ## Limits
 
 - The only repo files you write are the results file, and the test plan only if the brief says so. Change no code, fixtures or other docs. Don't commit, push, switch branches or open issues.
 - Never touch the real `~/.config/stede`. Every run of `stede` gets `XDG_CONFIG_HOME` set to a folder of your own.
 - Work on a **copy** of `docs/ux-test/fixtures` in your scratch folder for any case that creates, edits or configures files, and run `git init` in the copy so ignore rules apply as they do in the repo. Make large folders and files in the scratch folder too.
 - Use only your own tmux server (`tmux -L stede-uxtest -f /dev/null`), and kill it when you finish. Leave other tmux servers alone.
-- Install nothing. If a case needs something that isn't here, mark it Blocked.
+- Install no tools. If a case needs something that isn't here, mark it Blocked.
 
 ## Driving the app
 

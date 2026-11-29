@@ -40,7 +40,7 @@ The fixtures in `docs/ux-test/fixtures/`:
 
 Some cases need a file you make on the spot; each says how.
 
-**Terminals:** the cases marked **★** are the ones that can differ between terminals. The agent runs them only in tmux. For real terminals (iTerm2, Ghostty, Terminal.app, kitty, WezTerm, GNOME Terminal, Windows Terminal under WSL, and tmux inside one of them), use the compatibility pass in `usability.md`. Use `stede --probe` first in each one (see the "Phase 0 checks" table in `docs/phase-1.md`).
+**Terminals:** the cases marked **★** are the ones that can differ between terminals. The agent runs them only in tmux. For real terminals (iTerm2, Ghostty, Terminal.app, kitty, WezTerm, GNOME Terminal, Windows Terminal under WSL, and tmux inside one of them), use the compatibility pass in `usability.md`, which samples these cases rather than rerunning each one. Use `stede --probe` first in each one (see the "Phase 0 checks" table in `docs/phase-1.md`).
 
 **Recording:** tick each case, or write what happened instead. Note the terminal, its size, and any config you had loaded. A screenshot helps for anything visual.
 

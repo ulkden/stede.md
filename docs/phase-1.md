@@ -61,7 +61,7 @@ These came out of `docs/phase-1-questions.md` on 2026-11-24. Each is one PR thro
 
 ### Follow-ups from the UX test
 
-The first run of the test plan is in [`ux-test/results-phase-1.md`](ux-test/results-phase-1.md). On 2026-11-29 the owner accepted the recommendations for its open questions. The probe's image (Q1) and the unfocused titles (Q5) already behave as wanted, so neither changes. F2 (iTerm2's replies to the probe read as keys) waits for image support.
+The first run of the test plan is in [`ux-test/results-phase-1.md`](ux-test/results-phase-1.md). On 2026-11-29 the owner accepted the recommendations for its open questions, except for the probe's image (Q1) and the unfocused titles (Q5): those already behave as wanted, so neither changes. F2 (iTerm2's replies to the probe read as keys) waits for image support.
 
 Each step is one PR through the review loop.
 
@@ -71,8 +71,8 @@ Each step is one PR through the review loop.
   - Front matter and raw HTML wrap by words in the rendered pane. Code blocks there still wrap at the cell
   - A resize, a fold or the line-number toggle keeps the same text at the top of each pane, and going back restores the same place
 - [ ] **13. The rendered pane and colors** (Q3, Q8, Q9, Q11, F8)
-  - Level 1 and 2 headings keep their rule and lose the underline
-  - Each alert kind has its own theme slot (`md.alert.note`, `.tip`, `.important`, `.warning`, `.caution`), with a distinct default in each theme
+  - Level 1 and 2 headings keep their rule and lose the underline. Reword case 5.1 to match
+  - Each alert kind has its own theme slot (`md.alert.note`, `.tip`, `.important`, `.warning`, `.caution`), with a distinct default in each theme. Fix the user guide's slot table, which gives the alerts' bar to `md.quote` (F11)
   - A table falls back to plain rows before it splits a word in a cell. Words longer than 12 cells may still split, so one long URL doesn't force the fallback
   - The built-in themes name their own 16-color values. Colors the user sets still take the nearest of the 16
   - The raw pane colors an alert's marker line as a quote
@@ -82,7 +82,7 @@ Each step is one PR through the review loop.
   - When a search moves the view, the current match is on screen in both reader panes, even if the rendered pane then isn't on its last page
   - A pattern that isn't a valid regex says so even when nothing matches
   - `--help` describes `--version`; "can't open" messages wrap; the config problems window shows a file's name even when its path is cut
-  - The docs say the 4,096-folder cap doesn't apply on macOS
+  - The docs say the 4,096-folder cap doesn't apply on macOS. In the test plan, case 3.7c becomes Linux only and moves out of the agent's cases on macOS
 - [ ] **15. Retest.** The `ux-tester` agent reruns the cases that steps 12 to 14 touch, and records the results
 
 ## Phase 0 checks that need real terminals

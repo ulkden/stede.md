@@ -15,13 +15,14 @@ cargo build --locked --release -p stede-tui
 export STEDE="$PWD/target/release/stede"
 export U="$(mktemp -d "$HOME/stede-usability.XXXXXX")"
 mkdir -p "$U/notes" "$U/config/stede"
-cp -R README.md CONTRIBUTING.md CLAUDE.md docs "$U/notes/"
-mkdir -p "$U/notes/.claude" && cp -R .claude/agents .claude/skills "$U/notes/.claude/"
+cp -R CONTRIBUTING.md docs "$U/notes/"
+mkdir -p "$U/notes/.claude" && cp -R .claude/skills "$U/notes/.claude/"
 # Leave out what would give the tasks away
 rm -rf "$U/notes/docs/ux-test" "$U/notes/docs/user-guide.md"
 git -C "$U/notes" init -q
 alias stede='XDG_CONFIG_HOME="$U/config" "$STEDE"'
 echo "Practice folder: $U"
+echo "Its XDG_CONFIG_HOME: $U/config"
 ```
 
 ## How to work
@@ -75,7 +76,7 @@ Go back to STEDE.md and wait. Did you notice the change? What happened to your p
 
 **T10. Copy a command.** In the contributing guide, find the setup commands. Get one of them onto your clipboard and paste it into a shell prompt (don't run it).
 
-**T11. Make it yours.** Switch to a light appearance. Then make a key of your choice quit the app, and check that it works.
+**T11. Make it yours.** Switch to a light appearance. Then make a key of your choice quit the app, and check that it works. This practice copy doesn't read your own settings: wherever any help says `$XDG_CONFIG_HOME`, use the folder that setup printed under that name, and leave `~/.config` alone.
 
 **T12. Work in half a window.** Shrink the window to half your screen, as if it sat beside an AI chat. Open a document and read. Then make it as narrow as you'd ever realistically use it.
 
@@ -122,11 +123,19 @@ These came from section 10 of the test plan. There are no right answers.
 
 ## Look and feel in real terminals
 
-The test agent works inside tmux and can't judge any of this. Use the repo's fixtures:
+The test agent works inside tmux and can't judge any of this. Use the repo's fixtures. This block works in any new terminal window; run it from the repo root. It starts with an empty config, so nothing from T11 or your own settings carries over:
 
 ```sh
-cd <the repo root>
-XDG_CONFIG_HOME="$U/config" "$STEDE" docs/ux-test/fixtures
+export STEDE="$PWD/target/release/stede"
+export XDG_CONFIG_HOME="$(mktemp -d)"
+mkdir -p "$XDG_CONFIG_HOME/stede"
+"$STEDE" docs/ux-test/fixtures
+```
+
+Judge L1, L2 and L4 in the default dark theme first, then in the light one. To switch, run this and start STEDE.md again:
+
+```sh
+printf '[theme]\nname = "light"\n' > "$XDG_CONFIG_HOME/stede/config.toml"
 ```
 
 | # | Look at | Question | From case |
@@ -142,12 +151,15 @@ XDG_CONFIG_HOME="$U/config" "$STEDE" docs/ux-test/fixtures
 
 ### Compatibility pass
 
-About 5 minutes in each other terminal you care about. A screenshot of anything odd is enough.
+About 10 minutes in each other terminal you care about. A screenshot of anything odd is enough. It samples the test plan's ★ cases rather than rerunning each one.
+
+In the new window, run the two `export` lines and the `mkdir` from the block above, from the repo root. Then:
 
 1. Run `"$STEDE" --probe`, and press the keys it asks for.
-2. Do L1, L3 and L4.
-3. Press `<C-h>`, `<C-l>`, `<C-d>`, `<C-u>`, `F1` and `Esc`. Does each work, with no delay after `Esc`? (case 8.7)
-4. Quit. Is the terminal clean? (case 1.6)
+2. Do L1 to L5 and L7.
+3. In `long.md`, press `PageDown`, `PageUp`, `<C-f>` and `<C-b>`: do both panes move together? In `tour.md`, type `/code`, press `Enter` then `n`: are the matches lit in both panes? Press `<leader>?`: is the cheat sheet whole?
+4. Press `<C-h>`, `<C-l>`, `<C-d>`, `<C-u>`, `F1` and `Esc`. Does each work, with no delay after `Esc`? (case 8.7)
+5. Quit. Is the terminal clean? (case 1.6)
 
 | Terminal | Probe | Looks | Keys | Clean exit | Notes |
 | --- | --- | --- | --- | --- | --- |
@@ -195,6 +207,8 @@ Afterwards, remove the practice folder with `rm -rf "$U"`.
 ## Facilitator notes
 
 Read after finishing. Mark each task against these.
+
+Some documents in the practice folder mention keys, `docs/phase-1.md` and `docs/architecture.md` among them. If the participant learned a key that way, note it with the task: it says nothing about whether the app made the key discoverable.
 
 | Task | Success looks like | Watch for |
 | --- | --- | --- |

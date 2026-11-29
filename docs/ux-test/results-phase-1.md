@@ -45,7 +45,7 @@ target/release/stede docs/ux-test/fixtures/tour.md
 
 - 7.7 (F13): type `/(x` and press `Enter`. The status line says only `pattern not found: (x`.
 
-**Owner's decisions (2026-11-29):** every recommendation below is accepted. Q1 and Q5 already behave as wanted, so nothing changes for them. The fixes are steps 12 to 15 in [`phase-1.md`](../phase-1.md). The tables below describe the build tested (`dd971a0`).
+**Owner's decisions (2026-11-29):** the recommendations below are accepted, except for Q1 and Q5. There the current behavior is what's wanted, so their recommendations aren't taken up and nothing changes. The fixes are steps 12 to 15 in [`phase-1.md`](../phase-1.md). The tables below describe the build tested (`dd971a0`).
 
 **Waiting on the owner:** the usability round in [`usability.md`](usability.md), after the fixes.
 
@@ -113,7 +113,7 @@ The owner's notes for section 10 of the old plan (now [`usability.md`](usability
 
 ## Section 1: Starting
 
-**Summary:** 9 rows, all Pass: 1.1, 1.2 and 1.6 by the owner in iTerm2 and again by the agent in tmux, and 1.3–1.5 by the agent both without a TTY and in tmux. 1.4 passes with F1. Nothing in the section is left to judge, but five things the owner saw in iTerm2 are open: Q1–Q5.
+**Summary:** 6 cases in 10 rows, all Pass: 1.1, 1.2 and 1.6 by the owner in iTerm2 and again by the agent in tmux, and 1.3–1.5 by the agent both without a TTY and in tmux. 1.4 passes with F1. Nothing in the section is left to judge, but five things the owner saw in iTerm2 are open: Q1–Q5.
 
 | Case | Result | What was checked |
 | --- | --- | --- |
