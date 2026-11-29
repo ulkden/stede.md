@@ -16,7 +16,8 @@ use crate::key::{Key, format_keys};
 use crate::keymap::{Context, Keymap, Mode, Resolver, Scope, Step};
 use crate::layout::{Layout, LayoutOptions, PaneId};
 use crate::modal::{Modal, ModalBody, ModalStack, Row, Section};
-use crate::search::{Compiled, Direction, MAX_PATTERN, Search};
+use crate::render::BlockKind;
+use crate::search::{Compiled, Direction, MAX_PATTERN, Search, link_targets};
 use crate::sync::Rendered;
 use crate::tree::Tree;
 use crate::view::{
@@ -71,6 +72,18 @@ pub struct AppOptions {
     pub file: Option<PathBuf>,
 }
 
+/// A search match for the front end to find in its layout of the rendered
+/// pane: which row it's on is something only the layout knows.
+#[derive(Clone, Debug)]
+pub struct Reveal {
+    /// The rendered block holding it.
+    pub block: usize,
+    /// How many of the block's drawn matches come before it.
+    pub nth: usize,
+    /// The search's pattern, whether or not its matches are lit.
+    pub regex: regex::Regex,
+}
+
 /// A snapshot of the reader panes' places (see `App::marks`).
 #[derive(Clone, Copy)]
 struct Marks {
@@ -119,10 +132,11 @@ pub struct App {
     /// The pattern being typed, and the search in force before it began
     /// (kept for Esc).
     prompt: Option<(Direction, String, Option<Search>)>,
-    /// A search jump the rendered pane hasn't checked yet: the match's
-    /// block, and how many of the block's matches come before it. The front
-    /// end knows which row that is.
-    reveal: Option<(usize, usize)>,
+    /// A search jump the rendered pane hasn't checked yet.
+    reveal: Option<Reveal>,
+    /// Whether the panes still show the last search jump: no key has moved
+    /// either since. A resize then follows the match.
+    showing_match: bool,
     /// Where the last search jump left the raw pane: `n` steps on from the
     /// current match only while the view is still there.
     search_at: Option<(usize, usize)>,
@@ -175,6 +189,7 @@ impl App {
             prompt: None,
             search_at: None,
             reveal: None,
+            showing_match: false,
             search_lit: true,
             tree_watched: false,
             tree_filter: TreeFilter::default(),
@@ -390,6 +405,7 @@ impl App {
                             }
                         }
                         self.search_at = None;
+                        self.showing_match = false;
                         self.lead = PaneId::Raw;
                         let (_, width) = self.raw_columns();
                         let height = self.raw_height();
@@ -505,7 +521,7 @@ impl App {
                 self.raw_follow_rendered();
                 self.sync_ends();
             } else {
-                self.rendered_resync(at_match);
+                self.rendered_resync();
             }
         }
         // `n` still steps on from the current match: only the size changed.
@@ -528,6 +544,8 @@ impl App {
     fn keep_marks_if_unmoved(&mut self, before: Marks) {
         let now = self.marks();
         if now.raw.map(|r| r.0) != before.raw.map(|r| r.0) || now.rendered.0 != before.rendered.0 {
+            // Scrolled on from a search jump, in either pane.
+            self.showing_match = false;
             return;
         }
         if let (Some(doc), Some((_, place))) = (self.doc.as_mut(), before.raw) {
@@ -716,6 +734,7 @@ impl App {
             self.search_at = Some(doc.position());
         }
         self.rendered_follow_match();
+        self.showing_match = true;
         if wrapped {
             self.message = Some(match direction {
                 Direction::Forward => "search hit the end, continuing at the top".into(),
@@ -948,13 +967,16 @@ impl App {
                             found?;
                         } else {
                             // Say so whatever came of it, found or not.
-                            const NOTE: &str = "not a valid regex: searched as plain text";
+                            // Short beside another message: the status line
+                            // doesn't wrap.
+                            const NOTE: &str = "(not a valid regex)";
                             if let Err(e) = found {
-                                return Err(format!("{e} ({NOTE})"));
+                                return Err(format!("{e} {NOTE}"));
                             }
-                            self.message = Some(match self.message.take() {
-                                Some(message) => format!("{message} ({NOTE})"),
-                                None => NOTE.into(),
+                            self.message = Some(if self.message.is_some() {
+                                format!("search wrapped {NOTE}")
+                            } else {
+                                "not a valid regex: searched as plain text".into()
                             });
                         }
                     }
@@ -990,6 +1012,7 @@ impl App {
                     // Open the raw pane first: its width sets the position.
                     self.layout.focus_pane(PaneId::Raw);
                     self.lead = PaneId::Raw;
+                    self.showing_match = false;
                     let (_, width) = self.raw_columns();
                     let height = self.raw_height();
                     if let Some(doc) = self.doc.as_mut() {
@@ -1054,16 +1077,17 @@ impl App {
         // going back to a width restores the place exactly.
         if new_doc {
             self.lead = PaneId::Raw;
+            self.showing_match = false;
         }
         if new_doc || (resized && self.lead == PaneId::Raw) {
-            self.rendered_resync(at_match);
+            self.rendered_resync();
         } else {
             if resized {
                 self.raw_follow_rendered();
             }
             // A new layout of the same width (a theme) leaves a search's
             // view alone: its match must stay on screen.
-            if !at_match {
+            if !self.showing_match {
                 self.sync_ends();
             }
         }
@@ -1122,21 +1146,50 @@ impl App {
             .map_or(0, |l| crate::text::row_at(l, width, m.start));
         // The estimate puts the match at the top, as far as shares tell.
         // The front end then says which row it's really on.
-        self.reveal = doc
-            .model
-            .block_at_line(m.line + 1)
-            .filter(|&b| doc.model.blocks[b].source.contains(m.line + 1))
-            .and_then(|b| {
-                let first = doc.model.blocks[b].source.start - 1;
-                Some((b, self.search.as_ref()?.current_since(first)?))
-            });
+        self.reveal = self.reveal_for(m.line);
         self.rendered_follow(m.line, row);
     }
 
-    /// The rendered match to check, once: the block, and how many of the
-    /// block's matches come before it. Answer with
+    /// What to look for to place the current match (on line `at`, 0-based)
+    /// exactly, if the rendered pane draws it.
+    fn reveal_for(&self, at: usize) -> Option<Reveal> {
+        let (doc, search) = (self.doc.as_ref()?, self.search.as_ref()?);
+        let block = doc.model.block_at_line(at + 1)?;
+        let source = doc.model.blocks[block].source;
+        // A huge block's rows follow its lines, so the estimate is close,
+        // and searching all of them would hold up typing.
+        if !source.contains(at + 1) || source.end - source.start >= ROW_SHARE_LINES {
+            return None;
+        }
+        // Markdown draws a link's text, not its address. Code, front matter
+        // and HTML are drawn as written.
+        let links = matches!(
+            doc.model.blocks[block].kind,
+            BlockKind::Paragraph(_) | BlockKind::Heading { .. } | BlockKind::Table(_)
+        );
+        // Each line's links are found once, however many matches it has.
+        let mut found: Option<(usize, Vec<std::ops::Range<usize>>)> = None;
+        let nth = search.drawn_since(source.start - 1, |line, byte| {
+            if !links {
+                return false;
+            }
+            if found.as_ref().is_none_or(|(l, _)| *l != line) {
+                found = Some((line, doc.line(line).map_or_else(Vec::new, link_targets)));
+            }
+            found
+                .as_ref()
+                .is_some_and(|(_, r)| r.iter().any(|r| r.contains(&byte)))
+        })?;
+        Some(Reveal {
+            block,
+            nth,
+            regex: search.regex().clone(),
+        })
+    }
+
+    /// The rendered match to check, once. Answer with
     /// [`reveal_rendered`](Self::reveal_rendered).
-    pub fn take_reveal(&mut self) -> Option<(usize, usize)> {
+    pub fn take_reveal(&mut self) -> Option<Reveal> {
         self.reveal.take()
     }
 
@@ -1148,9 +1201,10 @@ impl App {
     }
 
     /// Brings the rendered pane along after the raw pane or a size changed:
-    /// to the match if a search left the view here, else to the raw top.
-    fn rendered_resync(&mut self, at_match: bool) {
-        if at_match && self.search.as_ref().and_then(Search::current).is_some() {
+    /// to the match if the panes still show a search jump, else to the raw
+    /// top.
+    fn rendered_resync(&mut self) {
+        if self.showing_match && self.search.as_ref().and_then(Search::current).is_some() {
             self.rendered_follow_match();
         } else {
             self.rendered_follow_raw();
@@ -2451,7 +2505,7 @@ mod tests {
 
     #[test]
     fn a_bad_regex_says_so_whether_or_not_it_is_found() {
-        let note = "not a valid regex: searched as plain text";
+        let note = "not a valid regex";
         let mut app = search_app();
         press(&mut app, "/(x<CR>");
         assert_eq!(
@@ -2460,7 +2514,10 @@ mod tests {
         );
         opened(&mut app, "/p/a.md", "a (x b\n");
         press(&mut app, "/(x<CR>");
-        assert_eq!(app.view().status.message.as_deref(), Some(note));
+        assert_eq!(
+            app.view().status.message.as_deref(),
+            Some("not a valid regex: searched as plain text")
+        );
         // A wrap's message keeps it too.
         press(&mut app, "?(x<CR>");
         let message = app.view().status.message.clone().unwrap();

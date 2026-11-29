@@ -82,6 +82,46 @@ fn has_capital(pattern: &str) -> bool {
     false
 }
 
+/// The byte ranges of `line` that Markdown links don't draw: a link's
+/// address (`](…)`) or reference label (`][…]`).
+pub fn link_targets(line: &str) -> Vec<std::ops::Range<usize>> {
+    let bytes = line.as_bytes();
+    let mut ranges = Vec::new();
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        let close = match (bytes[i], bytes[i + 1]) {
+            (b']', b'(') => b')',
+            (b']', b'[') => b']',
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        let (open, start) = (bytes[i + 1], i + 2);
+        let mut depth = 1;
+        let mut end = start;
+        while end < bytes.len() {
+            if bytes[end] == close {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            } else if bytes[end] == open {
+                depth += 1;
+            }
+            end += 1;
+        }
+        // Unclosed, it's text like any other.
+        if end < bytes.len() {
+            ranges.push(start..end);
+            i = end + 1;
+        } else {
+            i = start;
+        }
+    }
+    ranges
+}
+
 /// A regex that matches nothing.
 fn nothing() -> Regex {
     Regex::new(r"[^\s\S]").expect("an empty class is a valid regex")
@@ -209,12 +249,21 @@ impl Search {
         self.current.map(|i| self.matches[i])
     }
 
-    /// How many matches on lines from `first` (0-based) come before the
-    /// current one.
-    pub fn current_since(&self, first: usize) -> Option<usize> {
+    /// Which of the drawn matches on lines from `first` (0-based) the
+    /// current one is, counting from 0. A match `hidden` (by line and byte)
+    /// isn't drawn: it isn't counted, and if the current one is hidden,
+    /// there's `None`. `hidden` is called in document order.
+    pub fn drawn_since(
+        &self,
+        first: usize,
+        mut hidden: impl FnMut(usize, usize) -> bool,
+    ) -> Option<usize> {
         let current = self.current?;
         let from = self.matches.partition_point(|m| m.line < first);
-        current.checked_sub(from)
+        let before = self.matches.get(from..current)?;
+        let drawn = before.iter().filter(|m| !hidden(m.line, m.start)).count();
+        let m = self.matches[current];
+        (!hidden(m.line, m.start)).then_some(drawn)
     }
 
     /// Forgets the current match, so the next step starts from a line
@@ -301,6 +350,14 @@ mod tests {
 
     fn search(pattern: &str) -> Search {
         Search::new(pattern, Direction::Forward, TEXT.lines())
+    }
+
+    #[test]
+    fn link_targets_are_what_the_rendered_pane_leaves_out() {
+        let line = "a [b](http://c.d/(e)) f ![g](h) [i][j] k](unclosed";
+        let hidden: Vec<&str> = link_targets(line).into_iter().map(|r| &line[r]).collect();
+        assert_eq!(hidden, ["http://c.d/(e)", "h", "j"]);
+        assert!(link_targets("plain (text) [here]").is_empty());
     }
 
     #[test]

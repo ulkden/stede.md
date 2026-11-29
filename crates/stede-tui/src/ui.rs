@@ -280,26 +280,41 @@ pub fn prepare(app: &mut App, cache: &mut RenderCache, theme: &Theme, theme_epoc
         app.set_rendered_layout(generation, width, cache.heights());
     }
     // After a search jump: say which row the match is drawn on.
-    if let Some((block, nth)) = app.take_reveal() {
-        let view = app.view();
-        let row = view
-            .search
-            .and_then(|s| match_row(cache.blocks.get(block)?, s.regex, nth));
-        if let Some(row) = row {
-            app.reveal_rendered(block, row);
-        }
+    if let Some(want) = app.take_reveal()
+        && let Some(rows) = cache.blocks.get(want.block)
+        && let Some(row) = match_row(rows, &want.regex, want.nth)
+    {
+        app.reveal_rendered(want.block, row);
     }
 }
 
-/// The row of a laid-out block holding its match number `nth` (from 0). The
-/// rows can hold fewer matches than the source (markup, link addresses):
-/// then the last. `None` if they hold none.
+/// Past this many rows a block is searched a row at a time, so a match
+/// that wraps isn't found: joining rows would cost on every jump.
+const JOINED_ROWS: usize = 4096;
+
+/// The row of a laid-out block where its match number `nth` (from 0)
+/// starts. The rows can hold fewer matches than counted: then the last.
+/// `None` if they hold none.
 fn match_row(rows: &[Line], regex: &regex::Regex, nth: usize) -> Option<usize> {
+    let text = |row: &Line| -> String { row.spans.iter().map(|s| s.content.as_ref()).collect() };
     let mut seen = 0;
     let mut last = None;
     for (i, row) in rows.iter().enumerate() {
-        let text: String = row.spans.iter().map(|s| s.content.as_ref()).collect();
-        let found = regex.find_iter(&text).filter(|m| !m.is_empty()).count();
+        let mut line = text(row);
+        let end = line.len();
+        // A match can wrap: read on into the next row, past its quote bar
+        // and indent, as if the space the wrap took were there.
+        if rows.len() <= JOINED_ROWS
+            && let Some(next) = rows.get(i + 1)
+        {
+            line.push(' ');
+            line.push_str(text(next).trim_start_matches(['│', ' ']));
+        }
+        let found = regex
+            .find_iter(&line)
+            .take_while(|m| m.start() < end)
+            .filter(|m| !m.is_empty())
+            .count();
         if found > 0 {
             seen += found;
             last = Some(i);
@@ -1311,6 +1326,88 @@ mod tests {
             }
             assert_eq!(render(&mut app, 100, 20), before);
         }
+    }
+
+    /// The text drawn in the rendered pane.
+    fn rendered_text(app: &mut App, width: u16, height: u16) -> String {
+        let mut terminal = draw_only(app, width, height);
+        let buffer = terminal.backend_mut().buffer().clone();
+        let view = app.view();
+        let pane = view.panes.iter().find(|p| p.id == PaneId::Rendered);
+        let (x, w) = pane.map(|p| (p.rect.x, p.rect.width)).unwrap();
+        (1..height - 2)
+            .map(|y| {
+                (x + 1..x + w - 1)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn a_search_counts_only_the_matches_the_rendered_pane_draws() {
+        // Each link has the word in its text and again in its address, and
+        // a mark after it that says which link it is.
+        let text: String = (0..60)
+            .map(|i| format!("[github](https://github.com/org/r{i}) m{i}m and some filler. "))
+            .collect();
+        let mut app = reading(&format!("{text}\n"), 90, 14);
+        press(&mut app, "/github<CR>");
+        for step in 0..120 {
+            let shown = rendered_text(&mut app, 90, 14);
+            // Even steps are link texts; odd ones addresses, not drawn.
+            if step % 2 == 0 {
+                let mark = format!("m{}m", step / 2);
+                assert!(shown.contains(&mark), "step {step}: no {mark} in {shown}");
+            }
+            press(&mut app, "n");
+        }
+    }
+
+    #[test]
+    fn a_match_that_wraps_is_found_on_the_row_it_starts() {
+        let rows = |texts: &[&str]| -> Vec<Line<'static>> {
+            texts.iter().map(|t| Line::raw(t.to_string())).collect()
+        };
+        let regex = regex::Regex::new("hello world").unwrap();
+        let wrapped = rows(&["│ say hello", "│ world, hello", "│ world"]);
+        assert_eq!(match_row(&wrapped, &regex, 0), Some(0));
+        assert_eq!(match_row(&wrapped, &regex, 1), Some(1));
+        assert_eq!(match_row(&wrapped, &regex, 9), Some(1), "the last there is");
+        let regex = regex::Regex::new("world").unwrap();
+        assert_eq!(match_row(&wrapped, &regex, 0), Some(1), "counted once");
+        assert_eq!(match_row(&wrapped, &regex, 1), Some(2));
+    }
+
+    #[test]
+    fn a_resize_follows_the_match_only_until_a_key_moves_on() {
+        // The ending is taller drawn (headings get rules) than in source.
+        let text: String = (1..=60)
+            .map(|i| format!("## Part {i}\n\nword\n\n"))
+            .collect();
+        let mut app = reading(
+            &format!("{text}needle\n\n{}", "## tail\n\n".repeat(7)),
+            100,
+            20,
+        );
+        press(&mut app, "/needle<CR>");
+        let at_match = render(&mut app, 100, 20);
+        // Hidden highlights change nothing about where a resize goes.
+        press(&mut app, "<leader>h");
+        let unlit = render(&mut app, 100, 20);
+        render(&mut app, 70, 14);
+        assert!(rendered_text(&mut app, 70, 14).contains("needle"));
+        assert_eq!(render(&mut app, 100, 20), unlit);
+        assert!(at_match.contains("needle"));
+        // The raw pane is at its end: j moves only the rendered pane, to
+        // its own end, and a resize keeps it there.
+        press(&mut app, "j");
+        let scrolled = render(&mut app, 100, 20);
+        assert_ne!(scrolled, unlit);
+        render(&mut app, 70, 14);
+        render(&mut app, 100, 20);
+        assert_eq!(render(&mut app, 100, 20), scrolled);
     }
 
     #[test]
