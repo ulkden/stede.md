@@ -18,6 +18,10 @@ pub struct Rendered {
     pub width: usize,
     block: usize,
     row: usize,
+    /// Where the pane was last put: a block, and how far into it as a row of
+    /// the rows it had then. `block` and `row` come from this for the layout
+    /// in force, so a resize keeps the place and going back restores it.
+    place: (usize, usize, usize),
 }
 
 impl Rendered {
@@ -26,8 +30,8 @@ impl Rendered {
         self.laid_out && self.generation == generation && self.width == width
     }
 
-    /// A new layout. The place is kept (clamped); the caller syncs it after a
-    /// new document.
+    /// A new layout. The place is kept, at the same share of its block; the
+    /// caller syncs it after a new document.
     pub fn set_layout(
         &mut self,
         generation: u64,
@@ -39,7 +43,21 @@ impl Rendered {
         self.width = width;
         self.heights = heights;
         self.laid_out = true;
+        self.reflow(height);
+    }
+
+    /// The pane's size may have changed: finds the place again.
+    pub fn reflow(&mut self, height: usize) {
+        let (block, row, rows) = self.place;
+        self.block = block;
+        self.row = row * self.rows_of(block) / rows.max(1);
+        // The last page may move it up here; `place` keeps where it was.
         self.clamp(height);
+    }
+
+    /// Remembers where the pane is now as its place.
+    fn keep(&mut self) {
+        self.place = (self.block, self.row, self.rows_of(self.block));
     }
 
     pub fn position(&self) -> (usize, usize) {
@@ -78,6 +96,7 @@ impl Rendered {
     pub fn set_position(&mut self, block: usize, row: usize, height: usize) {
         (self.block, self.row) = (block, row);
         self.clamp(height);
+        self.keep();
     }
 
     /// Whether it's taller than a pane `height` rows tall.
@@ -93,6 +112,7 @@ impl Rendered {
     /// Goes to the end: the last full page.
     pub fn to_end(&mut self, height: usize) {
         (self.block, self.row) = self.max_position(height);
+        self.keep();
     }
 
     /// Scrolls by `delta` rows.
@@ -183,6 +203,19 @@ mod tests {
         assert_eq!(r.share(), (1, 10, 20));
         r.follow(0, 0, 1, 4);
         assert_eq!(r.position(), (0, 0));
+    }
+
+    #[test]
+    fn a_new_width_keeps_the_share_and_going_back_restores_it() {
+        let mut r = Rendered::default();
+        r.set_layout(1, 40, vec![2, 30, 8], 4);
+        r.set_position(1, 17, 4);
+        r.set_layout(1, 20, vec![2, 60, 8], 4);
+        assert_eq!(r.position(), (1, 34));
+        r.set_layout(1, 90, vec![2, 7, 8], 4);
+        assert_eq!(r.position(), (1, 3));
+        r.set_layout(1, 40, vec![2, 30, 8], 4);
+        assert_eq!(r.position(), (1, 17));
     }
 
     #[test]

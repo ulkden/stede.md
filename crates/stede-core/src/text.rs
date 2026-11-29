@@ -2,18 +2,159 @@
 //! Wrapping lines into rows of cells, by display width.
 //!
 //! It lives in the core so scrolling (which moves by rows) and drawing agree
-//! on where every row breaks. Wide characters (CJK, emoji) take two cells,
-//! tabs stop every [`TAB_STOP`] columns of the line, and control characters
-//! show as `�` so they can't move the terminal's cursor.
+//! on where every row breaks: both come from one walk over the line. Wide
+//! characters (CJK, emoji) take two cells, tabs stop every [`TAB_STOP`]
+//! columns of the line, and control characters show as `�` so they can't
+//! move the terminal's cursor.
+//!
+//! Lines wrap by words: a row may break after a space or tab, or on either
+//! side of a wide character. A word wider than a whole row splits by cells.
+//! Up to [`HANG`] spaces after a full row stay on it, past the edge (a front
+//! end clips them), so a row doesn't start with the space between two words.
+//! [`wrap_cells`] breaks at the exact cell instead, for code.
 
 use unicode_width::UnicodeWidthChar;
 
 /// Columns a tab advances to (a multiple of this).
 pub const TAB_STOP: usize = 4;
 
-/// The rows from `skip` up to `skip + take` of `line` wrapped to `width`
-/// cells. Only those rows are built, and the scan stops after the last one,
-/// so a huge single line costs only as far as the rows asked for.
+/// Spaces that may hang past a full row: one between words, two after a
+/// sentence.
+pub const HANG: usize = 2;
+
+/// Where a row may break.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Breaks {
+    Words,
+    Cells,
+}
+
+/// What a character is drawn as, and the cells it takes.
+fn drawn(c: char) -> (char, usize) {
+    let shown = if c.is_control() { '\u{FFFD}' } else { c };
+    (shown, UnicodeWidthChar::width(shown).unwrap_or(0))
+}
+
+/// The cells of the word `rest` starts with: up to the next space, tab or
+/// wide character. Stops counting once past `limit`, which is all the caller
+/// needs to know.
+fn word_width(rest: &str, limit: usize) -> usize {
+    let mut total = 0;
+    for c in rest.chars() {
+        if c == ' ' || c == '\t' {
+            break;
+        }
+        let (_, w) = drawn(c);
+        if w > 1 {
+            break;
+        }
+        total += w;
+        if total > limit {
+            break;
+        }
+    }
+    total
+}
+
+/// Walks `line` as it wraps at `width`, calling `visit(row, shown, at)` for
+/// each character drawn: its row, what shows, and its byte offset in `line`
+/// (a tab's spaces all point at the tab). Stops when `visit` says so.
+/// Returns the last row reached.
+///
+/// Which characters are drawn doesn't depend on the width, only the rows
+/// they land on, so the count of characters before one is a place in the
+/// text that survives a resize.
+fn walk(
+    line: &str,
+    width: usize,
+    breaks: Breaks,
+    mut visit: impl FnMut(usize, char, usize) -> bool,
+) -> usize {
+    let width = width.max(1);
+    let words = breaks == Breaks::Words;
+    let mut row = 0;
+    let mut col = 0;
+    // The column in the whole line, which tab stops count from (rows wrap).
+    let mut line_col = 0;
+    // Whether a row may break before the next visible character.
+    let mut may_break = false;
+    for (at, c) in line.char_indices() {
+        let (shown, w, times) = if c == '\t' {
+            (' ', 1, TAB_STOP - line_col % TAB_STOP)
+        } else {
+            let (shown, w) = drawn(c);
+            (shown, w, 1)
+        };
+        line_col += w * times;
+        let space = words && (c == ' ' || c == '\t');
+        let wide = words && w > 1;
+        for _ in 0..times {
+            let wraps = if col == 0 || w == 0 {
+                // An empty row takes anything; a combining mark stays with
+                // the character it marks.
+                false
+            } else if space {
+                col + w > width && !(col >= width && col < width + HANG)
+            } else if wide || may_break {
+                // A new word (or wide character): all of it, or the next row.
+                let need = if wide {
+                    w
+                } else {
+                    word_width(&line[at..], width)
+                };
+                col + need > width
+            } else {
+                col + w > width
+            };
+            if wraps {
+                row += 1;
+                col = 0;
+            }
+            if !visit(row, shown, at) {
+                return row;
+            }
+            col += w;
+        }
+        if w > 0 {
+            may_break = space || wide;
+        }
+    }
+    row
+}
+
+fn collect(
+    line: &str,
+    width: usize,
+    breaks: Breaks,
+    skip: usize,
+    take: usize,
+) -> Vec<(String, Vec<usize>)> {
+    let end = skip.saturating_add(take);
+    let mut rows: Vec<(String, Vec<usize>)> = Vec::new();
+    walk(line, width, breaks, |row, shown, at| {
+        if row >= end {
+            return false;
+        }
+        if row >= skip {
+            if rows.len() <= row - skip {
+                rows.push((String::new(), Vec::new()));
+            }
+            let current = rows.last_mut().expect("just pushed");
+            current.0.push(shown);
+            current.1.push(at);
+        }
+        true
+    });
+    // An empty line still takes a row.
+    if line.is_empty() && skip == 0 && take > 0 {
+        rows.push((String::new(), Vec::new()));
+    }
+    rows
+}
+
+/// The rows from `skip` up to `skip + take` of `line` wrapped by words to
+/// `width` cells. Only those rows are built, and the scan stops after the
+/// last one, so a huge single line costs only as far as the rows asked for.
 pub fn wrap_rows(line: &str, width: usize, skip: usize, take: usize) -> Vec<String> {
     wrap_rows_mapped(line, width, skip, take)
         .into_iter()
@@ -30,104 +171,58 @@ pub fn wrap_rows_mapped(
     skip: usize,
     take: usize,
 ) -> Vec<(String, Vec<usize>)> {
-    let width = width.max(1);
-    let end = skip.saturating_add(take);
-    let mut rows = Vec::new();
-    let mut row = 0;
-    let mut current = (String::new(), Vec::new());
-    let mut col = 0;
-    // The column in the whole line, which tab stops count from (rows wrap).
-    let mut line_col = 0;
-    let mut place = |shown: char,
-                     at: usize,
-                     w: usize,
-                     row: &mut usize,
-                     col: &mut usize,
-                     current: &mut (String, Vec<usize>)|
-     -> bool {
-        if *col + w > width && *col > 0 {
-            let full = std::mem::take(current);
-            if *row >= skip {
-                rows.push(full);
-            }
-            *row += 1;
-            *col = 0;
-            if *row >= end {
-                return false;
-            }
-        }
-        if *row >= skip {
-            current.0.push(shown);
-            current.1.push(at);
-        }
-        *col += w;
-        true
-    };
-    for (at, c) in line.char_indices() {
-        if c == '\t' {
-            let spaces = TAB_STOP - line_col % TAB_STOP;
-            line_col += spaces;
-            for _ in 0..spaces {
-                if !place(' ', at, 1, &mut row, &mut col, &mut current) {
-                    return rows;
-                }
-            }
-            continue;
-        }
-        let shown = if c.is_control() { '\u{FFFD}' } else { c };
-        let w = UnicodeWidthChar::width(shown).unwrap_or(0);
-        line_col += w;
-        if !place(shown, at, w, &mut row, &mut col, &mut current) {
-            return rows;
-        }
-    }
-    if row >= skip && row < end {
-        rows.push(current);
-    }
-    rows
+    collect(line, width, Breaks::Words, skip, take)
 }
 
-/// Every row of `line` wrapped to `width`. At least one: an empty line takes a row.
+/// Every row of `line` wrapped by words to `width`. At least one: an empty
+/// line takes a row.
 pub fn wrap(line: &str, width: usize) -> Vec<String> {
     wrap_rows(line, width, 0, usize::MAX)
 }
 
+/// Every row of `line` broken at the exact cell, for code, where spaces
+/// matter. At least one.
+pub fn wrap_cells(line: &str, width: usize) -> Vec<String> {
+    collect(line, width, Breaks::Cells, 0, usize::MAX)
+        .into_iter()
+        .map(|(row, _)| row)
+        .collect()
+}
+
 /// The wrapped row (0-based) that the character at byte `at` of `line`
-/// is drawn on, at `width`.
+/// is drawn on, at `width`. Past the end, the last row.
 pub fn row_at(line: &str, width: usize, at: usize) -> usize {
-    let at = at.min(line.len());
-    let end = line[at..].chars().next().map_or(at, |c| at + c.len_utf8());
-    row_count(&line[..end], width) - 1
+    walk(line, width, Breaks::Words, |_, _, byte| byte < at)
 }
 
 /// How many rows `line` takes at `width`, without building them.
 pub fn row_count(line: &str, width: usize) -> usize {
-    let width = width.max(1);
-    let mut rows = 1;
-    let mut col = 0;
-    let mut line_col = 0;
-    let mut place = |w: usize, col: &mut usize| {
-        if *col + w > width && *col > 0 {
-            rows += 1;
-            *col = 0;
+    walk(line, width, Breaks::Words, |_, _, _| true) + 1
+}
+
+/// The place in the text where row `row` starts at `width`: how many drawn
+/// characters come before it. [`row_of`] finds it again at any width.
+pub fn row_start(line: &str, width: usize, row: usize) -> usize {
+    let mut before = 0;
+    walk(line, width, Breaks::Words, |r, _, _| {
+        if r >= row {
+            return false;
         }
-        *col += w;
-    };
-    for c in line.chars() {
-        if c == '\t' {
-            let spaces = TAB_STOP - line_col % TAB_STOP;
-            line_col += spaces;
-            for _ in 0..spaces {
-                place(1, &mut col);
-            }
-            continue;
-        }
-        let shown = if c.is_control() { '\u{FFFD}' } else { c };
-        let w = UnicodeWidthChar::width(shown).unwrap_or(0);
-        line_col += w;
-        place(w, &mut col);
-    }
-    rows
+        before += 1;
+        true
+    });
+    before
+}
+
+/// The row at `width` holding the drawn character with `before` characters
+/// ahead of it (see [`row_start`]).
+pub fn row_of(line: &str, width: usize, before: usize) -> usize {
+    let mut seen = 0;
+    walk(line, width, Breaks::Words, |_, _, _| {
+        let found = seen == before;
+        seen += 1;
+        !found
+    })
 }
 
 #[cfg(test)]
@@ -147,6 +242,47 @@ mod tests {
     }
 
     #[test]
+    fn wraps_by_words() {
+        assert_eq!(wrap("the quick brown fox", 9), ["the quick ", "brown fox"]);
+        // The space between two words hangs; two after a sentence do too.
+        assert_eq!(wrap("abc def", 3), ["abc ", "def"]);
+        assert_eq!(wrap("end.  Next", 4), ["end.  ", "Next"]);
+        // Past that, spaces wrap like anything else.
+        assert_eq!(wrap("abc    d", 3), ["abc  ", "  d"]);
+        // A word wider than a row starts on its own, then splits by cells.
+        assert_eq!(wrap("a bcdefgh i", 3), ["a ", "bcd", "efg", "h i"]);
+        // A row may break on either side of a wide character.
+        assert_eq!(wrap("ab 日本語", 5), ["ab 日", "本語"]);
+        assert_eq!(wrap("日本abcd", 6), ["日本", "abcd"]);
+        // A combining mark stays with its letter, even past a full row.
+        assert_eq!(wrap("ab e\u{301}f", 4), ["ab ", "e\u{301}f"]);
+        // Tabs are spaces a row may break after.
+        assert_eq!(wrap("ab\tcdef", 5), ["ab  ", "cdef"]);
+        // Code breaks at the cell.
+        assert_eq!(wrap_cells("the quick", 6), ["the qu", "ick"]);
+    }
+
+    #[test]
+    fn a_place_in_the_text_survives_a_resize() {
+        let line = "alpha beta gamma delta epsilon zeta eta theta\tiota kappa";
+        let rows = wrap(line, 12);
+        for row in 0..rows.len() {
+            let before = row_start(line, 12, row);
+            assert_eq!(row_of(line, 12, before), row, "row {row} comes back");
+            // At another width, the same character leads or sits inside its row.
+            for width in [1, 5, 20, 80] {
+                let there = row_of(line, width, before);
+                assert!(row_start(line, width, there) <= before);
+                assert!(
+                    there + 1 == row_count(line, width)
+                        || row_start(line, width, there + 1) > before
+                );
+            }
+        }
+        assert_eq!(row_of("", 5, 0), 0);
+    }
+
+    #[test]
     fn a_window_of_rows_and_counts_agree() {
         let line = "the quick brown fox jumps over the lazy dog";
         let all = wrap(line, 7);
@@ -154,8 +290,27 @@ mod tests {
         assert_eq!(wrap_rows(line, 7, 2, 3), all[2..5].to_vec());
         assert_eq!(wrap_rows(line, 7, 5, 99), all[5..].to_vec());
         assert!(wrap_rows(line, 7, 99, 3).is_empty());
-        for (l, w) in [("", 3), ("ab日本", 3), ("\t\tx", 5), ("abcdefg\tx", 6)] {
-            assert_eq!(row_count(l, w), wrap(l, w).len(), "{l:?} at {w}");
+        let lines = [
+            "",
+            "ab日本",
+            "\t\tx",
+            "abcdefg\tx",
+            "a  bb   ccc    dddd     ",
+            "日本 語abc\u{301} 🎉🎉 x",
+        ];
+        for l in lines {
+            for w in 1..12 {
+                let rows = wrap_rows_mapped(l, w, 0, usize::MAX);
+                assert_eq!(row_count(l, w), rows.len(), "{l:?} at {w}");
+                // Every byte is on the row `row_at` says.
+                for (r, (_, offsets)) in rows.iter().enumerate() {
+                    // A tab can span rows: its first cell's row counts.
+                    for &at in offsets {
+                        let first = rows.iter().position(|(_, o)| o.contains(&at));
+                        assert_eq!(Some(row_at(l, w, at)), first, "{l:?} {w} {r}");
+                    }
+                }
+            }
         }
     }
 
@@ -173,9 +328,10 @@ mod tests {
 
     #[test]
     fn a_huge_line_stops_early() {
-        let line = "x".repeat(10_000_000);
-        let start = std::time::Instant::now();
-        assert_eq!(wrap_rows(&line, 80, 0, 5).len(), 5);
-        assert!(start.elapsed() < std::time::Duration::from_millis(50));
+        for line in ["x".repeat(10_000_000), "word ".repeat(2_000_000)] {
+            let start = std::time::Instant::now();
+            assert_eq!(wrap_rows(&line, 80, 0, 5).len(), 5);
+            assert!(start.elapsed() < std::time::Duration::from_millis(50));
+        }
     }
 }

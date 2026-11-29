@@ -32,7 +32,9 @@ The screen has three panes and a status line:
 - **Files** is the folder's tree. It hides dotfiles and anything `.gitignore` leaves out; `H` and `I` in the tree show them (its title then says `+hidden` or `+ignored`). Git's own `.git` folder always stays hidden.
 - **The status line** shows the mode, keys you're partway through typing, the search count (`[3/12]`) and the open file. Messages and errors show there too.
 
-The two reader panes scroll together. Scroll either one and the other follows to the same place in the document.
+Both reader panes wrap long lines between words; a word wider than the pane is split, and code in the rendered pane wraps at the pane's edge.
+
+The two reader panes scroll together. Scroll either one and the other follows to the same place in the document. Resizing the terminal, folding a pane or toggling line numbers keeps your place, and undoing it brings back the same view.
 
 A pane can be **open**, **folded** to a thin strip at its edge, or **off**. Moving focus onto a folded pane opens it.
 

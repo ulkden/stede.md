@@ -1218,7 +1218,9 @@ mod tests {
                 .filter(|&x| buffer[(x, y)].bg != ratatui::style::Color::Reset)
                 .count()
         };
-        assert_eq!(lit(1) + lit(2), "hello world".len(), "lit on both rows");
+        assert_eq!(lit(1), "hello".len(), "lit to the row's end");
+        // The space between them hangs past the edge.
+        assert_eq!(lit(2), "world".len(), "and on the next row");
     }
 
     #[test]

@@ -103,6 +103,9 @@ pub struct App {
     line_numbers: bool,
     /// The rendered pane's layout and place.
     rendered: Rendered,
+    /// Which reader pane was last moved: after a change of size, the other
+    /// one follows it.
+    lead: PaneId,
     /// The search in force (its matches are lit), if any.
     search: Option<Search>,
     /// The pattern being typed, and the search in force before it began
@@ -155,6 +158,7 @@ impl App {
             line_numbers: true,
             config_line_numbers: None,
             rendered: Rendered::default(),
+            lead: PaneId::Raw,
             search: None,
             prompt: None,
             search_at: None,
@@ -301,6 +305,7 @@ impl App {
             }
             app.config_problems = Some(modal);
         }
+        app.reflow();
     }
 
     /// Work for the services since the last call: hand it to `stede-services`.
@@ -357,11 +362,7 @@ impl App {
                     Ok(document) => {
                         self.loads += 1;
                         // A reload keeps the reader's place.
-                        let place = self
-                            .doc
-                            .as_ref()
-                            .filter(|d| d.path == path)
-                            .map_or((0, 0), Doc::position);
+                        let old = self.doc.take().filter(|d| d.path == path);
                         self.doc = Some(Doc::new(document, self.loads));
                         // Matches move with the text.
                         if let Some(doc) = self.doc.as_ref() {
@@ -371,10 +372,14 @@ impl App {
                             }
                         }
                         self.search_at = None;
+                        self.lead = PaneId::Raw;
                         let (_, width) = self.raw_columns();
                         let height = self.raw_height();
                         if let Some(doc) = self.doc.as_mut() {
-                            doc.set_position(place.0, place.1, width, height);
+                            match &old {
+                                Some(old) => doc.keep_place(old, width, height),
+                                None => doc.set_position(0, 0, width, height),
+                            }
                         }
                         self.doc_error = None;
                     }
@@ -459,6 +464,43 @@ impl App {
         let visible = crate::modal::max_body_rows(self.panes_height());
         self.layout.modals_mut().clamp_scroll(visible);
         self.rescroll_tree();
+        self.reflow();
+    }
+
+    /// After anything that can change the reader panes' sizes (a resize, a
+    /// fold, line numbers): keeps the same text at the top of the raw pane,
+    /// and brings the other pane along.
+    fn reflow(&mut self) {
+        let height = self.raw_height();
+        let (_, width) = self.raw_columns();
+        let Some(doc) = self.doc.as_mut() else {
+            return;
+        };
+        let before = doc.position();
+        if !doc.reflow(width, height) {
+            return;
+        }
+        // `n` still steps on from the current match: the view didn't move.
+        if self.search_at == Some(before) {
+            self.search_at = Some(doc.position());
+        }
+        if !self.rendered_is_loaded() {
+            return;
+        }
+        self.rendered.reflow(height);
+        if self.lead == PaneId::Rendered {
+            self.raw_follow_rendered();
+        } else {
+            self.rendered_follow_raw();
+        }
+        self.sync_ends();
+    }
+
+    /// Whether the rendered pane has a layout of the open document.
+    fn rendered_is_loaded(&self) -> bool {
+        self.doc
+            .as_ref()
+            .is_some_and(|d| self.rendered.is_current(d.generation, self.rendered.width))
     }
 
     /// Shows a message in the status line until the next action.
@@ -620,6 +662,7 @@ impl App {
             }
         }
         self.search_lit = true;
+        self.lead = PaneId::Raw;
         let (_, width) = self.raw_columns();
         let height = self.raw_height();
         if let Some(doc) = self.doc.as_mut() {
@@ -690,6 +733,8 @@ impl App {
                 }
                 // An action may have opened the tree pane.
                 self.watch_tree_once_shown();
+                // Or changed the reader panes' sizes.
+                self.reflow();
                 Handled {
                     redraw: true,
                     wait: false,
@@ -759,12 +804,18 @@ impl App {
             "view.down" | "view.up" | "view.half_down" | "view.half_up" | "view.page_down"
             | "view.page_up" | "view.top" | "view.bottom" => {
                 // The focused reader pane scrolls; the other one follows.
+                // Sizes first: a fold since the last frame moves the place.
+                self.reflow();
                 if self.layout.focus() == PaneId::Rendered {
                     // A counted G already put the raw pane on its line.
-                    if !self.scroll_rendered(&action.name, times, count) {
+                    if self.scroll_rendered(&action.name, times, count) {
+                        self.lead = PaneId::Raw;
+                    } else {
                         self.raw_follow_rendered();
+                        self.lead = PaneId::Rendered;
                     }
                 } else {
+                    self.lead = PaneId::Raw;
                     self.scroll_raw(&action.name, times, count);
                     self.rendered_follow_raw();
                 }
@@ -887,6 +938,7 @@ impl App {
                 if let Some(line) = line {
                     // Open the raw pane first: its width sets the position.
                     self.layout.focus_pane(PaneId::Raw);
+                    self.lead = PaneId::Raw;
                     let (_, width) = self.raw_columns();
                     let height = self.raw_height();
                     if let Some(doc) = self.doc.as_mut() {
@@ -943,8 +995,12 @@ impl App {
         let height = self.raw_height();
         self.rendered.set_layout(generation, width, heights, height);
         // A new document starts where the raw pane is; a new width (a resize,
-        // a pane folded or opened) re-syncs from whichever pane has focus.
-        if new_doc || (resized && self.layout.focus() != PaneId::Rendered) {
+        // a pane folded or opened) re-syncs from the pane last moved, so
+        // going back to a width restores the place exactly.
+        if new_doc {
+            self.lead = PaneId::Raw;
+        }
+        if new_doc || (resized && self.lead == PaneId::Raw) {
             self.rendered_follow_raw();
         } else if resized {
             self.raw_follow_rendered();
@@ -964,7 +1020,7 @@ impl App {
         // on screen sits at the top, which is also its last page.
         let raw_max = doc.max_position(width, height);
         let raw_end = raw_max != (0, 0) && doc.position() == raw_max;
-        if self.layout.focus() == PaneId::Rendered {
+        if self.lead == PaneId::Rendered {
             if self.rendered.can_scroll(height) && self.rendered.at_end(height) {
                 doc.set_position(raw_max.0, raw_max.1, width, height);
             }
@@ -2050,6 +2106,124 @@ mod tests {
             app.take_requests().is_empty(),
             "already showing: nothing to do"
         );
+    }
+
+    /// Words to wrap, all in one paragraph line.
+    fn words() -> String {
+        (1..=900).map(|i| format!("word{i} ")).collect()
+    }
+
+    /// A frame at a screen size, with the rendered pane laid out the way a
+    /// front end would: one paragraph wrapped at the pane's width.
+    fn frame(app: &mut App, width: u16, height: u16, line: &str) {
+        app.resize(width, height);
+        let rendered = app
+            .view()
+            .panes
+            .iter()
+            .find(|p| p.id == PaneId::Rendered && !p.rect.folded)
+            .map_or(0, |p| usize::from(p.rect.width.saturating_sub(2)));
+        if rendered > 0 {
+            let rows = crate::text::row_count(line, rendered);
+            let generation = app.view().rendered.generation;
+            app.set_rendered_layout(generation, rendered, vec![rows]);
+        }
+    }
+
+    fn long_line_app(line: &str) -> App {
+        use crate::render::{Block, BlockKind, LineRange, RenderModel};
+        let mut app = App::new(AppOptions {
+            file: Some("/p/a.md".into()),
+            ..AppOptions::default()
+        });
+        app.resize(150, 38);
+        let mut document = document("/p/a.md", line);
+        document.model = RenderModel {
+            blocks: vec![Block {
+                kind: BlockKind::Paragraph(vec![]),
+                source: LineRange { start: 1, end: 1 },
+                containers: vec![],
+            }],
+        };
+        app.handle_event(ServiceEvent::Opened {
+            path: "/p/a.md".into(),
+            result: Ok(document),
+        });
+        frame(&mut app, 150, 38, line);
+        app
+    }
+
+    /// Both panes' places: the raw pane's first row and the rendered
+    /// pane's block and row.
+    fn places(app: &App) -> (usize, (usize, usize)) {
+        let view = app.view();
+        (view.raw.first_row, view.rendered.position)
+    }
+
+    #[test]
+    fn a_resize_inside_a_long_line_keeps_the_place_and_comes_back() {
+        let line = words();
+        // Scrolled from the raw pane, then from the rendered pane.
+        for keys in [None, Some("<C-l>")] {
+            let mut app = long_line_app(&line);
+            if let Some(keys) = keys {
+                press(&mut app, keys);
+            }
+            for _ in 0..20 {
+                press(&mut app, "j");
+                frame(&mut app, 150, 38, &line);
+            }
+            let was = places(&app);
+            assert!(was.0 > 10, "{keys:?}: scrolled into the line: {was:?}");
+            let first_word = |app: &App| {
+                let view = app.view();
+                let width = view.raw.text_width;
+                crate::text::wrap_rows(&line, width, view.raw.first_row, 1)[0]
+                    .split_whitespace()
+                    .next()
+                    .unwrap()
+                    .trim_start_matches("word")
+                    .parse::<usize>()
+                    .unwrap()
+            };
+            let word = first_word(&app);
+            for (w, h) in [(100, 30), (60, 20), (200, 50)] {
+                frame(&mut app, w, h, &line);
+                let now = first_word(&app);
+                assert!(
+                    now.abs_diff(word) <= 20,
+                    "{keys:?} at {w}x{h}: word{word} became word{now}"
+                );
+            }
+            frame(&mut app, 150, 38, &line);
+            assert_eq!(places(&app), was, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn folding_and_line_numbers_keep_the_place_too() {
+        let line = words();
+        let mut app = long_line_app(&line);
+        press(&mut app, "12j");
+        frame(&mut app, 150, 38, &line);
+        let was = places(&app);
+        for keys in ["<leader>n", "<leader>n", "<leader>z", "<leader>z"] {
+            press(&mut app, keys);
+            frame(&mut app, 150, 38, &line);
+        }
+        assert_eq!(places(&app), was);
+    }
+
+    #[test]
+    fn n_steps_on_after_a_resize_moved_the_rows() {
+        let line = words();
+        let mut app = long_line_app(&line);
+        press(&mut app, "/word4.. <CR>");
+        let at = app.view().search.unwrap().position;
+        frame(&mut app, 70, 30, &line);
+        press(&mut app, "n");
+        let next = app.view().search.unwrap().position;
+        assert_eq!(next.unwrap().0, at.unwrap().0 % at.unwrap().1 + 1);
     }
 
     #[test]

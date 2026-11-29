@@ -271,7 +271,8 @@ fn content_rows(block: &Block, width: usize, theme: &Theme) -> Vec<Vec<Span<'sta
                 )]);
             }
             for line in text.split('\n') {
-                for row in stede_core::text::wrap(line, width) {
+                // At the exact cell: code's spacing matters.
+                for row in stede_core::text::wrap_cells(line, width) {
                     rows.push(vec![Span::styled(pad(&row, width), style)]);
                 }
             }
@@ -399,7 +400,7 @@ fn wrap_spans(pieces: &[(String, Style)], width: usize) -> Vec<Vec<Span<'static>
         }
         if w > width {
             // A word longer than a row: split it by characters.
-            for piece in stede_core::text::wrap(&text, width) {
+            for piece in stede_core::text::wrap_cells(&text, width) {
                 if col > 0 {
                     rows.push(Vec::new());
                 }
@@ -615,6 +616,19 @@ mod tests {
         assert_eq!(laid_out("a\\\nb\n", 9), vec!["a", "b"]);
         // A word wider than the row splits by characters.
         assert_eq!(laid_out("abcdefghij\n", 4), vec!["abcd", "efgh", "ij"]);
+    }
+
+    #[test]
+    fn front_matter_and_html_wrap_by_words_but_code_by_cells() {
+        let rows = laid_out(
+            "---\ntags: [test, reader]\n---\n\n```\nlet x = reader;\n```\n",
+            14,
+        );
+        let trimmed: Vec<&str> = rows.iter().map(|r| r.trim_end()).collect();
+        assert_eq!(
+            trimmed,
+            ["tags: [test,", "reader]", "", "let x = reader", ";"]
+        );
     }
 
     #[test]
