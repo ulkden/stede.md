@@ -88,13 +88,18 @@ fn walk(
         line_col += w * times;
         let space = words && (c == ' ' || c == '\t');
         let wide = words && w > 1;
+        // Once one of a tab's cells hangs, the rest hang with it.
+        let mut hanging = false;
         for _ in 0..times {
             let wraps = if col == 0 || w == 0 {
                 // An empty row takes anything; a combining mark stays with
                 // the character it marks.
                 false
             } else if space {
-                col + w > width && !(col >= width && col < width + HANG)
+                let past = col + w > width;
+                let hangs = past && col >= width && (hanging || col < width + HANG);
+                hanging |= hangs;
+                past && !hangs
             } else if wide || may_break {
                 // A new word (or wide character): all of it, or the next row.
                 let need = if wide {
@@ -256,6 +261,9 @@ mod tests {
         assert_eq!(wrap("日本abcd", 6), ["日本", "abcd"]);
         // A combining mark stays with its letter, even past a full row.
         assert_eq!(wrap("ab e\u{301}f", 4), ["ab ", "e\u{301}f"]);
+        // A tab at a full row hangs whole: no stray spaces start the next.
+        assert_eq!(wrap("abcd\tx", 4), ["abcd    ", "x"]);
+        assert_eq!(wrap("abcde\tx", 5), ["abcde   ", "x"]);
         // Tabs are spaces a row may break after.
         assert_eq!(wrap("ab\tcdef", 5), ["ab  ", "cdef"]);
         // Code breaks at the cell.

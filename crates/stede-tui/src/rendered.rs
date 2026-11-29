@@ -339,8 +339,9 @@ fn styled(spans: &[MdSpan], base: Style, theme: &Theme) -> Vec<(String, Style)> 
         .collect()
 }
 
-/// Word-wraps styled text to `width` cells. `\n` is a hard break. A word
-/// wider than a whole row is split by characters. Always at least one row.
+/// Word-wraps styled text to `width` cells. `\n` is a hard break. A row may
+/// break at a space or beside a wide character. A word wider than a whole
+/// row is split by characters. Always at least one row.
 fn wrap_spans(pieces: &[(String, Style)], width: usize) -> Vec<Vec<Span<'static>>> {
     let width = width.max(1);
     // Words and the spaces between them, each with its style.
@@ -354,11 +355,14 @@ fn wrap_spans(pieces: &[(String, Style)], width: usize) -> Vec<Vec<Span<'static>
             let mut word = String::new();
             for c in part.chars() {
                 let shown = if c.is_control() { '\u{FFFD}' } else { c };
-                if shown == ' ' {
+                // A row may break beside a wide character (CJK, emoji), as
+                // in the raw pane, so each is a word of its own.
+                let wide = unicode_width::UnicodeWidthChar::width(shown).unwrap_or(0) > 1;
+                if shown == ' ' || wide {
                     if !word.is_empty() {
                         tokens.push((std::mem::take(&mut word), *style, false));
                     }
-                    tokens.push((" ".into(), *style, true));
+                    tokens.push((shown.to_string(), *style, shown == ' '));
                 } else {
                     word.push(shown);
                 }
@@ -629,6 +633,12 @@ mod tests {
             trimmed,
             ["tags: [test,", "reader]", "", "let x = reader", ";"]
         );
+    }
+
+    #[test]
+    fn prose_breaks_beside_wide_characters_as_the_raw_pane_does() {
+        assert_eq!(laid_out("abc 日本語\n", 8), ["abc 日本", "語"]);
+        assert_eq!(stede_core::text::wrap("abc 日本語", 8), ["abc 日本", "語"]);
     }
 
     #[test]

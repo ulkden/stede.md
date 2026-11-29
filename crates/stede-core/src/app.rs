@@ -480,20 +480,20 @@ impl App {
         if !doc.reflow(width, height) {
             return;
         }
-        // `n` still steps on from the current match: the view didn't move.
-        if self.search_at == Some(before) {
-            self.search_at = Some(doc.position());
+        let at_match = self.search_at == Some(before);
+        if self.rendered_is_loaded() {
+            self.rendered.reflow(height);
+            if self.lead == PaneId::Rendered {
+                self.raw_follow_rendered();
+            } else {
+                self.rendered_follow_raw();
+            }
+            self.sync_ends();
         }
-        if !self.rendered_is_loaded() {
-            return;
+        // `n` still steps on from the current match: only the size changed.
+        if at_match {
+            self.search_at = self.doc.as_ref().map(Doc::position);
         }
-        self.rendered.reflow(height);
-        if self.lead == PaneId::Rendered {
-            self.raw_follow_rendered();
-        } else {
-            self.rendered_follow_raw();
-        }
-        self.sync_ends();
     }
 
     /// Whether the rendered pane has a layout of the open document.
@@ -944,6 +944,9 @@ impl App {
                     if let Some(doc) = self.doc.as_mut() {
                         doc.set_position(line, 0, width, height);
                     }
+                    // In step at once, so a later resize has nothing to move.
+                    self.rendered_follow_raw();
+                    self.sync_ends();
                 }
             }
             "line_numbers.toggle" => self.line_numbers = !self.line_numbers,
@@ -2198,6 +2201,41 @@ mod tests {
             frame(&mut app, 150, 38, &line);
             assert_eq!(places(&app), was, "{keys:?}");
         }
+    }
+
+    #[test]
+    fn after_a_jump_to_source_the_panes_are_in_step() {
+        let line = words();
+        let mut app = long_line_app(&line);
+        press(&mut app, "<C-l>");
+        for _ in 0..20 {
+            press(&mut app, "j");
+            frame(&mut app, 150, 38, &line);
+        }
+        press(&mut app, "<CR>");
+        frame(&mut app, 150, 38, &line);
+        let was = places(&app);
+        assert_eq!(was, (0, (0, 0)), "both at the block's start");
+        for keys in ["<leader>n", "<leader>n"] {
+            press(&mut app, keys);
+            frame(&mut app, 150, 38, &line);
+        }
+        assert_eq!(places(&app), was);
+    }
+
+    #[test]
+    fn n_steps_on_after_a_resize_with_the_rendered_pane_leading() {
+        let line = words();
+        let mut app = long_line_app(&line);
+        press(&mut app, "/word4.. <CR>");
+        let at = app.view().search.unwrap().position.unwrap();
+        // Down and back from the rendered pane: it now leads.
+        press(&mut app, "<C-l>");
+        press(&mut app, "jk");
+        frame(&mut app, 70, 30, &line);
+        press(&mut app, "n");
+        let next = app.view().search.unwrap().position.unwrap();
+        assert_eq!(next.0, at.0 % at.1 + 1);
     }
 
     #[test]

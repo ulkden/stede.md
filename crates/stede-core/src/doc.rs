@@ -163,8 +163,10 @@ impl Doc {
 
     /// Takes over another load's place, so reading goes on where it was.
     pub fn keep_place(&mut self, old: &Doc, width: usize, height: usize) {
-        let (line, row) = old.position();
-        self.set_position(line, row, width, height);
+        self.place = old.place;
+        // Not yet laid out at any size, so this works the position out.
+        self.laid = (0, 0);
+        self.reflow(width, height);
     }
 
     /// Scrolls by `delta` wrapped rows.
@@ -203,7 +205,10 @@ impl Doc {
                 }
             }
         }
-        self.set_position(line, row, width, height);
+        // A key that moves nothing leaves the place a resize goes back to.
+        if self.clamped(line, row, width, height) != (self.top, self.top_row) {
+            self.set_position(line, row, width, height);
+        }
     }
 
     pub fn line_count(&self) -> usize {
@@ -388,6 +393,48 @@ mod tests {
         assert_eq!(d.position(), (2, 0));
         d.reflow(80, 4);
         assert_eq!(d.position(), (6, 0));
+    }
+
+    #[test]
+    fn a_scroll_that_moves_nothing_keeps_the_place() {
+        let text: String = (1..=10).map(|i| format!("{i}\n")).collect();
+        let mut d = doc(&text, vec![]);
+        d.set_position(6, 0, 80, 4);
+        d.reflow(80, 8);
+        d.scroll_rows(1, 80, 8);
+        assert_eq!(d.position(), (2, 0), "already on the last page");
+        d.reflow(80, 4);
+        assert_eq!(d.position(), (6, 0));
+        // A scroll that does move sets a new place.
+        d.reflow(80, 8);
+        d.scroll_rows(-1, 80, 8);
+        d.reflow(80, 4);
+        assert_eq!(d.position(), (1, 0));
+    }
+
+    #[test]
+    fn a_reload_keeps_the_place_not_just_what_showed() {
+        let text: String = (1..=10).map(|i| format!("{i}\n")).collect();
+        let mut old = doc(&text, vec![]);
+        old.set_position(6, 0, 80, 4);
+        old.reflow(80, 8);
+        let mut new = doc(&text, vec![]);
+        new.keep_place(&old, 80, 8);
+        assert_eq!(new.position(), (2, 0));
+        new.reflow(80, 4);
+        assert_eq!(new.position(), (6, 0));
+        // At another width, the same text, not the same row number.
+        let line: String = (1..=100).map(|i| format!("word{i} ")).collect();
+        let mut old = doc(&line, vec![]);
+        old.set_position(0, 10, 40, 5);
+        let mut new = doc(&line, vec![]);
+        new.keep_place(&old, 25, 5);
+        new.reflow(40, 5);
+        assert_eq!(new.position(), (0, 10));
+        // A shorter file clamps.
+        let mut short = doc("a", vec![]);
+        short.keep_place(&old, 40, 5);
+        assert_eq!(short.position(), (0, 0));
     }
 
     #[test]
