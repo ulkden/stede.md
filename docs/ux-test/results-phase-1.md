@@ -48,7 +48,7 @@ target/release/stede docs/ux-test/fixtures/tour.md
 
 **Owner's decisions (2026-11-29):** the recommendations below are accepted, except for Q1 and Q5. There the current behavior is what's wanted, so their recommendations aren't taken up and nothing changes. The fixes are steps 12 to 15 in [`phase-1.md`](../phase-1.md). The tables below describe the build tested (`dd971a0`).
 
-**Waiting on the owner:** the usability round in [`usability.md`](usability.md), after the fixes.
+**Waiting on the owner:** the usability round in [`usability.md`](usability.md), and F16, F18, Q12 and Q13 from the [retest](#retest-2026-11-29-a6edfb6).
 
 ## Terminal probe
 
@@ -70,21 +70,25 @@ For later heading work: Ghostty and iTerm2 both drop the text inside an OSC 66 s
 
 | ID | Case | Severity | What happened | Cause | Status |
 | --- | --- | --- | --- | --- | --- |
-| F1 | 1.4 | Minor | `--help` lists `-V, --version` with no description | `USAGE` in `crates/stede-tui/src/main.rs` (verified by reading `--help`) | Fix in step 14 |
+| F1 | 1.4 | Minor | `--help` lists `-V, --version` with no description | `USAGE` in `crates/stede-tui/src/main.rs` (verified by reading `--help`) | Fixed (retest, a6edfb6) |
 | F2 | Probe, iTerm2 | Minor | Before any typing, the key echo shows `<A-_>`, `G`, `O`, `K`, `<A-Bslash>` | Likely iTerm2's reply to the kitty graphics sample, read as keys (inferred from the keys; raw bytes not captured). The sample sends no image id and no `q=2` (`kitty_square`, `crates/stede-tui/src/probe.rs`). Phase 1's reader sends no graphics; later image support must expect replies | Open: waits for image support |
 | F3 | 1.1, iTerm2 | Minor | The probe's green kitty graphics square showed over the Raw pane's left border, at the same screen position as in the probe. It was gone in the 1.2 screenshot | The probe never deletes its image (inferred; not reproduced) | Closed: behaves as wanted (Q1) |
-| F4 | 1.2, 4.5 | To decide | The raw pane wraps at the exact cell, splitting words (`inline c` / `ode`). Case 4.5 expects wrapping by words. The rendered pane does wrap by words | `wrap_rows_mapped` and `row_count` in `crates/stede-core/src/text.rs` have no word breaking (inferred from the code; the split is verified in tmux) | Fix in step 12 |
-| F5 | 2.6 | Minor | In the rendered pane, front matter wraps at the exact cell like code: at 40 columns `tags: [test, r` / `eader]`, and `title: The GFM` / ` tour` with a leading space on the next row. Prose in the same pane wraps by words | Inferred: front matter is drawn as preformatted text. Whether it should wrap by words is the same call as Q2 | Fix in step 12 |
-| F6 | 3.7c | To decide | On macOS no message about the 4,096-folder cap ever appears, though the plan and the guide say it will | **Verified**: on macOS the whole tree is one recursive FSEvents watch, with no cap (`deep_walk`, `crates/stede-services/src/lib.rs`). The docs don't mention the exception | Docs fix in step 14 (Q6) |
-| F7 | 3.2, 3.8 | To decide | The tree sorts names as plain text: `f1.md`, `f10.md`, `f100.md`, then `f2.md` | Not looked into | Fix in step 14 |
-| F8 | 4.1 | Minor | In the raw pane, an alert's first line (`> [!NOTE]`, `> [!WARNING]`) is uncolored; the lines under it are in `md.quote` | Inferred: the raw pane colors from comrak's block ranges, and the alert's range or its child's starts after the marker line | Fix in step 13 |
-| F9 | 4.8 | Minor | The pane's "can't open" message is cut at the pane edge instead of wrapped: with the tree open, `…(20.1 MiB; the limit` and the rest is lost | Not looked into | Fix in step 14 |
-| F10 | 5.5 | To decide | The Note and Warning labels and bars are the same color in both built-in themes (`#7aa2f7` dark, `#2e5ab8` light) | **Verified**: `alert_color` (`crates/stede-tui/src/rendered.rs`) borrows `ui.accent` for Note and `md.heading` for Warning, and each theme gives both the same value | Fix in step 13 |
-| F11 | 5.5 | Minor | The guide says `md.quote` colors "the alerts' bar"; each alert's bar is drawn in its label's color | **Verified** in `alert_color`'s use for the bar, `crates/stede-tui/src/rendered.rs`. A guide error | Fix in step 13 |
-| F12 | 6.7 | Minor | Resizing while the top of the view is inside a long wrapped line moves both panes to another place in it (`word312` at 150 columns, `word202` at 100, about `word115` at 60); unwrapped lines keep their place | Inferred: the view keeps its top as a line and a row within it, not as a position in the text, so a row means different text at another width. It matters more while Raw wraps at the cell (F4) | Fix in step 12 |
-| F13 | 7.7 | Minor | When a pattern isn't a valid regex and the plain text isn't found either, the status line says only `pattern not found: (x`; the note that it was searched as plain text is dropped | Inferred from `app.rs` (`search.confirm`): the note is added only after `search_step` succeeds and only if no message is set, so a not-found result wins | Fix in step 14 |
-| F14 | 9.6, 9.10 | Minor | The `Config problems` window cuts a long path at its edge, so the file name can be lost (here `…/uxtest/fx/.` and `…/uxtest/xdg-`, with `local.toml` and `config.toml` cut off). The repo's own fixture path is short enough to fit at 150 columns | Not looked into; no wrapping or shortening of the path row | Fix in step 14 |
-| F15 | 9.11 | To decide | In 16 colors, `md.code`, `md.meta`, `md.rule`, `ui.border` and `ui.linenr` all become ANSI 8, so code can't be told from front matter or line numbers | **Verified** by the captured codes; `nearest_16` (`crates/stede-tui/src/ui.rs`) picks by distance to xterm's defaults | Fix in step 13 |
+| F4 | 1.2, 4.5 | To decide | The raw pane wraps at the exact cell, splitting words (`inline c` / `ode`). Case 4.5 expects wrapping by words. The rendered pane does wrap by words | `wrap_rows_mapped` and `row_count` in `crates/stede-core/src/text.rs` have no word breaking (inferred from the code; the split is verified in tmux) | Fixed (retest, a6edfb6) |
+| F5 | 2.6 | Minor | In the rendered pane, front matter wraps at the exact cell like code: at 40 columns `tags: [test, r` / `eader]`, and `title: The GFM` / ` tour` with a leading space on the next row. Prose in the same pane wraps by words | Inferred: front matter is drawn as preformatted text. Whether it should wrap by words is the same call as Q2 | Fixed (retest, a6edfb6) |
+| F6 | 3.7c | To decide | On macOS no message about the 4,096-folder cap ever appears, though the plan and the guide say it will | **Verified**: on macOS the whole tree is one recursive FSEvents watch, with no cap (`deep_walk`, `crates/stede-services/src/lib.rs`). The docs don't mention the exception | Docs fixed (retest, a6edfb6); 3.7c needs a Linux run |
+| F7 | 3.2, 3.8 | To decide | The tree sorts names as plain text: `f1.md`, `f10.md`, `f100.md`, then `f2.md` | Not looked into | Fixed (retest, a6edfb6) |
+| F8 | 4.1 | Minor | In the raw pane, an alert's first line (`> [!NOTE]`, `> [!WARNING]`) is uncolored; the lines under it are in `md.quote` | Inferred: the raw pane colors from comrak's block ranges, and the alert's range or its child's starts after the marker line | Fixed (retest, a6edfb6) |
+| F9 | 4.8 | Minor | The pane's "can't open" message is cut at the pane edge instead of wrapped: with the tree open, `…(20.1 MiB; the limit` and the rest is lost | Not looked into | Fixed (retest, a6edfb6) |
+| F10 | 5.5 | To decide | The Note and Warning labels and bars are the same color in both built-in themes (`#7aa2f7` dark, `#2e5ab8` light) | **Verified**: `alert_color` (`crates/stede-tui/src/rendered.rs`) borrows `ui.accent` for Note and `md.heading` for Warning, and each theme gives both the same value | Fixed (retest, a6edfb6) |
+| F11 | 5.5 | Minor | The guide says `md.quote` colors "the alerts' bar"; each alert's bar is drawn in its label's color | **Verified** in `alert_color`'s use for the bar, `crates/stede-tui/src/rendered.rs`. A guide error | Fixed (retest, a6edfb6) |
+| F12 | 6.7 | Minor | Resizing while the top of the view is inside a long wrapped line moves both panes to another place in it (`word312` at 150 columns, `word202` at 100, about `word115` at 60); unwrapped lines keep their place | Inferred: the view keeps its top as a line and a row within it, not as a position in the text, so a row means different text at another width. It matters more while Raw wraps at the cell (F4) | Fixed for Raw; with Rendered leading the place still moves a little, F18 (retest, a6edfb6) |
+| F13 | 7.7 | Minor | When a pattern isn't a valid regex and the plain text isn't found either, the status line says only `pattern not found: (x`; the note that it was searched as plain text is dropped | Inferred from `app.rs` (`search.confirm`): the note is added only after `search_step` succeeds and only if no message is set, so a not-found result wins | Fixed (retest, a6edfb6) |
+| F14 | 9.6, 9.10 | Minor | The `Config problems` window cuts a long path at its edge, so the file name can be lost (here `…/uxtest/fx/.` and `…/uxtest/xdg-`, with `local.toml` and `config.toml` cut off). The repo's own fixture path is short enough to fit at 150 columns | Not looked into; no wrapping or shortening of the path row | Fixed (retest, a6edfb6) |
+| F15 | 9.11 | To decide | In 16 colors, `md.code`, `md.meta`, `md.rule`, `ui.border` and `ui.linenr` all become ANSI 8, so code can't be told from front matter or line numbers | **Verified** by the captured codes; `nearest_16` (`crates/stede-tui/src/ui.rs`) picks by distance to xterm's defaults | Fixed (retest, a6edfb6) |
+| F16 | Retest, 4.6 (exploring) | Minor | The raw pane breaks rows inside emoji sequences: a skin-tone emoji splits as `👍` / `🏽` and a family emoji as `👨‍` / `👩‍👧`, rows end half empty, and the rows holding a split sequence come out one or two cells short, so the right border moves left there. Rendered draws the same lines whole. Plain emoji, CJK, accents and flags are fine | **Verified** in the code: `walk` and `drawn` in `crates/stede-core/src/text.rs` measure and break per `char` (`UnicodeWidthChar`), not per grapheme cluster, so `👍🏽` counts 4 cells and `👨‍👩‍👧` 6, and a break can fall between them. The split is verified in tmux | Open: for the owner. The old cell wrapping also went character by character (from its code), so this predates the retest’s changes |
+| F17 | Retest, 6.5 | Minor | `Enter` in Rendered, in a long block, sends Rendered back to the block's start along with Raw (`long.md`: `word237` → `word1`), so the reader loses their place. The build tested first left Rendered where it was | **Verified**: `rendered.jump` (`crates/stede-core/src/app.rs`) calls `rendered_follow_raw()` right after placing Raw at the block's first line; compared with a build of `dd971a0` | Fixed after the retest |
+| F18 | Retest, 6.7 | Minor | With Rendered leading, a resize inside a long paragraph moves its top text a few rows (`word327` → `word340` at 100x30, `word316` at 200x50), so the words that were at the top can be just above the view. Raw leading keeps its text exactly, and going back restores both | Inferred: step 12 keeps Rendered's share of its top block, not a place in the text, and rows don't hold a constant number of words | Open: for the owner |
+| F19 | Retest, 7 (exploring) | Minor | A match on an alert's marker (`> [!WARNING]`, `> [!NOTE]`) is the current match in Raw, but Rendered lights the alert's label (`Warning`, `Note`) only as an ordinary match, so at that jump Rendered shows no current match | Inferred: Rendered matches the text as drawn, where the label is drawn text, but the current match is placed by source position, and the label has none that matches | Fixed after the retest |
 
 ## Open questions
 
@@ -101,6 +105,8 @@ For later heading work: Ghostty and iTerm2 both drop the text inside an OSC 66 s
 | Q9 | Should a table fall back to plain rows before it breaks words in cells? | 5 | Accepted: step 13 |
 | Q10 | When Raw is on its last page, should Rendered still show the block at Raw's top? | 7 | Accepted: step 14 |
 | Q11 | Should the 16-color fallback keep hues apart rather than take the nearest color (F15)? | 9 | Accepted: step 13 |
+| Q12 | Should a CJK word in a table cell count as a word for the plain-rows fallback? | Retest, 5 | Open |
+| Q13 | After `Enter` in the rendered pane, should Rendered stay where it was (F17)? | Retest, 6 | Partly settled: option (b) is back, as F17’s fix. Option (a) is for the owner |
 
 ## Observations
 
@@ -434,3 +440,212 @@ The owner's notes for section 10 of the old plan (now [`usability.md`](usability
 - **You'll see:** all in the same gray (ANSI 8); the code band is gray on black. Headings and the focused border are bright blue (12); quotes white (7).
 - **Expected, by the plan or guide:** 9.11: "Colors downgrade to 256 and 16 colors but stay readable". The guide: colors "are shown as the nearest of 256 or 16".
 - **Options:** (a) give each built-in theme an explicit 16-color mapping per slot (code green 2, quote magenta 5, meta and rules 8, and so on), used instead of the nearest match; (b) match by hue first and lightness second, for user colors too; (c) leave it: 16-color terminals are rare. Recommendation: (a) for the built-in themes, keeping nearest-match for user-set colors. It's a table per theme, and the Linux console and plain `xterm` are where a person has the least else to go on.
+
+## Retest, 2026-11-29 (a6edfb6)
+
+- **Build:** `a6edfb6` (main after #19–#22, on branch `phase-1/retest`), `cargo build --locked --release -p stede-tui`, `stede 0.0.1`. No uncommitted code changes; the only file changed in the tree is this one
+- **Agent run (`ux-tester`):** tmux 3.8 on a private server (`-L stede-uxtest -f /dev/null`, `escape-time 10`), 150x38 unless a case says otherwise, `COLORTERM=truecolor`, `XDG_CONFIG_HOME` set to a folder of the agent's own. Cases that create, edit or configure files, and every exploratory check, ran on a copy of the fixtures (or of the repo's docs) with `git init` run in it. Colors read with `capture-pane -e` and compared with `crates/stede-core/src/theme.rs`. The screen is polled every 0.05 s, so times are upper bounds
+- **Cases rerun:** 1.1, 1.4, 2.1, 2.6, 3.1, 3.2, 3.8, sections 4–7, 8.1, 9.2, 9.6, 9.9, 9.10, 9.11. 3.7c (now Linux only) wasn't run
+- **Comparison build:** for one behavior (F17), `dd971a0` was built from `git archive` into the scratch folder and run the same way
+
+**Summary:** 54 cases rerun: 49 Pass, 4 Pass (functional) (3.8, 5.1, 6.3 and 9.11, each leaving a judgement to a person), 1 Fail (6.7, only with Rendered leading: a resize inside a long paragraph moves its top text a few rows, F18). Of the first run's six fails, 4.5, 5.5, 7.2 and 7.7 now pass, and 6.7 passes with Raw leading; 3.7c moved to Linux. Every finding retested is fixed (F12 in large part), and the accepted behavior for Q2–Q4 and Q7–Q11 is what happens; the Q6 docs match `deep_walk`. New: F16 (Raw splits emoji sequences across rows), F17 (`Enter` in Rendered loses the reading place in a long block, a regression from `dd971a0`), F18 and F19 (an alert marker match isn't shown as current in Rendered), all Minor; and two questions, Q12 (CJK words in narrow tables) and Q13 (where Rendered should be after `Enter`). The resize, fold, line-number and zoom changes gave back the exact screen in all 72 combinations tried, and about 600 search jumps showed the current match in both panes apart from the cases the guide or the known split-row limit explain, and F19.
+
+### Main session's review of the retest
+
+- Reproduced F17 and F19 in a separate tmux harness. F17 was a regression from a review fix in #20; both are fixed in the pull request that records this retest, and rechecked the same way, with a test for each. The verdicts below are for `a6edfb6`, before those two fixes.
+- **F17's fix** restores what `dd971a0` did, Q13's option (b): `Enter` leaves Rendered where it is. Until a scroll or a search brings them together, each pane keeps its own place through resizes and folds, so going back restores both.
+- **Left for the owner:** F16 (emoji sequences split in Raw; fixing it means wrapping by grapheme cluster, likely with a new dependency), F18 (Rendered's place is only close after a resize, within about a row), Q12, and whether to go further than (b) on Q13.
+- The other rerun cases and the exploration weren't repeated by the main session.
+
+### Section 1: Starting
+
+**Summary:** 2 cases, both Pass. A folder now opens with the tree focused (Q4 accepted behavior holds), and `--help` describes `--version` (F1 fixed).
+
+| Case | Result | What was checked |
+| --- | --- | --- |
+| 1.1 | Pass | Raw, Rendered and `Files: fixtures` left to right. Only the tree has the accent border (`#7aa2f7`, title bold); Raw and Rendered are `#3b4261`, and both say `No file open: pick one in the file tree`. The selection on `▸ guides/` is reverse video (focused); `j` moves it to `long.md`, `l` opens it with focus kept in the tree |
+| 1.4 | Pass | Without a TTY and in tmux: `--help` prints usage with `-V, --version  Show the version`, exit 0; `--version` and `-V` print `stede 0.0.1`, exit 0; `alternate_on` 0 and cursor shown after each |
+
+**Open questions:** none
+
+### Section 2: The panes and the layout
+
+**Summary:** 2 cases, both Pass. Focus starts on the tree for a folder now, so 2.1 starts from there. Text rewraps by words at each width in both panes, front matter included (F5 fixed). How narrow layouts look in a real terminal is left to a person.
+
+| Case | Result | What was checked |
+| --- | --- | --- |
+| 2.1 | Pass | Folder open, focus on Files. `<C-h>` ×3: Rendered, Raw, then stays on Raw; `<C-l>` ×3: Rendered, Files, stays. `<C-w>h` ×2 and `<C-w>l` ×2 the same. Each time only the focused pane's border is `#7aa2f7` with a bold title |
+| 2.6 | Pass | `tour.md`: 150x38 → 80x38 → 40x20 → 20x10 → 20x5 → 12x4 → 5x3 → 1x1 → 150x5 → 150x38 (size confirmed with `#{window_width}x#{window_height}` each time). No crash, whole boxes at every size. Both panes wrap by words: at 40x20 Raw breaks `2 title: The GFM` / `tour` and Rendered `title: The GFM` / `tour`, `tags: [test,` / `reader]` (F5 fixed); only words wider than the pane split (`~~strikethroug` / `h~~`). Back at 150x38 the screen matches the first capture exactly |
+
+**Open questions:** none
+
+### Section 3: The file tree
+
+**Summary:** 3 cases: 2 Pass, 1 Pass (functional) (3.8: whether scrolling looks smooth is left to a person). The tree sorts numbers by value (F7 fixed; Q7's accepted behavior holds).
+
+| Case | Result | What was checked |
+| --- | --- | --- |
+| 3.1 | Pass | Fixture copy: `guides/`, then `long.md`, `notes.txt`, `tour.md`, `wide.md`; no `ignored.md`, `.hidden.md`, `.gitignore` or `.git`. A folder of mixed names: `d2/`, `D3/`, `d10/` first; then `a001`, `a01`, `a1`, `b9`, `b09x`, `chapter-2`, `Chapter-3`, `chapter-10`, `f 2`, `f1` … `f9`, `f10` … `f12`, `v1.9`, `v1.10`, `x1`, then a name with a 23-digit number (no crash). Case is ignored (`Chapter-3` between `chapter-2` and `chapter-10`) |
+| 3.2 | Pass | 5,000 files: `G` selects `f5000.md` on the last row, `gg` `f1.md`; 300 `j` sent at once land on `f301.md` on the bottom row within 0.43 s; `↑` ×2, `↓`, `k` move one each. Selection is reverse video |
+| 3.8 | Pass (functional) | `f1.md` … `f3.md` drawn at the first poll after start; keys answer as in 3.2, and the order is `f1`, `f2`, `f3`, … `f4998`, `f4999`, `f5000`. Smoothness is left to a person |
+
+**Open questions:** none
+
+### Section 4: The raw pane
+
+**Summary:** 10 cases, all Pass. The raw pane wraps by words (F4 fixed, 4.5 now passes), alert marker lines are quote-colored (F8 fixed), and the "can't open" message wraps (F9 fixed). Exploring the new wrapping turned up one new minor finding: Raw breaks rows inside emoji sequences, splitting a skin-tone emoji or a family emoji over two rows (F16). How the colors read in a real terminal is left to a person.
+
+| Case | Result | What was checked |
+| --- | --- | --- |
+| 4.1 | Pass | `tour.md` at 150x70, colors per line: line numbers `#3b4261`; front matter and the HTML line `#737aa2`; headings `#7aa2f7` bold; both code blocks `#9ece6a`; lines 34–35 and 37–42 `#bb9af7`, now including `> [!NOTE]` and `> [!WARNING]` (F8 fixed); table and rule `#565f89`; paragraphs, lists, tasks and the footnote uncolored |
+| 4.2 | Pass | `long.md`: `<leader>n` drops the numbers and line 5 rewraps to the wider text (`… word11` / `word12 … word21` / `word22 …`, against `… word11` / `word12 … word20` with numbers); again brings back the numbers and the first layout |
+| 4.3 | Pass | `long.md`, 35 text rows: 60 single `j` each move exactly one row (row 3 becomes row 2, every time), 5 `k` one back. `<C-d>`/`<C-u>` shift 17 rows; `<C-f>`, `<C-b>`, `PageDown`, `PageUp` give the same screen as `35j`/`35k`. `G` puts `249 The last line.` on the bottom row; `gg` back to line 1 |
+| 4.4 | Pass | `tour.md`: `5j` → line 6 at the top, `3k` → 3, `20G` → 20, `1G` → 1, `50G` → 21 (the last page), `3gg` → 3 |
+| 4.5 | Pass | `long.md`'s line 5 read whole in a 300-row window at 150, 97, 61, 40 and 30 columns: every row breaks between words (the words on the rows, in order, equal the source's), no row starts with a space, the rows fill to 60–67 of 68 cells at 150, and only the first row has a number. 60 `j` move one row each (4.3). F4 and Q2 fixed |
+| 4.6 | Pass | `wide.md` at 150, 101, 87, 61, 47, 46 and 33 columns: every row is exactly the window's width counting CJK and emoji as two, and pane borders and table verticals keep their columns on every row. No CJK character splits; Raw breaks beside them (`ままで` / `す。`). Tabs are spaces in both panes, in prose, the table cell and the code block. See F16 for emoji sequences, which the fixture doesn't have |
+| 4.7 | Pass | `tour.md` scrolled 19 rows (line 18 at the top): an in-place edit, then a write-and-rename, then restoring the file; each reload shown within 0.24 s with line 18 still at the top |
+| 4.8 | Pass | A 21,000,000-byte file, opened directly and from the tree: both panes say `can't open big.md: too large to open (20.1 MiB; the limit is 20 MiB)`; with the tree open it wraps onto a second row, `is 20 MiB)` (F9 fixed). Opening other files from the tree afterwards works |
+| 4.9 | Pass | `/bin/ls`: `can't open ls: it looks like a binary file` in both panes |
+| 4.10 | Pass | One line without and with a final newline, and an empty file (shown as line `1`): `j`, `G`, `k`, `gg`, `<C-d>`, `<C-f>`, `<C-u>`, `<C-b>`, `/x`, `n`, `N`, then `ZZ` exit 0; `pattern not found: x` |
+
+**Exploring the wrapping.** A file of long paths, a 86-letter word, accented and combining letters, emoji (simple, skin-tone, family, flags), mixed CJK and English, tabs, trailing spaces and runs of spaces, at 150, 100, 70, 50 and 36 columns. Paths and long words split by cells only when wider than the pane; accents and combining marks never split and keep the borders straight; CJK and English mix cleanly; trailing spaces hang. A run of several spaces between words can start the next Raw row with spaces (`internal     spaces     that` / `  might`), as Vim's `linebreak` does; not a finding. The one fault is F16: in Raw, `👍🏽`×20 at 61 columns wraps as `👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍` / `🏽👍🏽…`, and `👨‍👩‍👧`×10 as `…👨‍` / `👩‍👧…`, rows end half empty, and the rows with a split sequence are one or two cells short, so the pane's right border moves left on those rows. Rendered draws the same lines whole and aligned. tmux gives each of these sequences 2 cells (checked with `printf` and `#{cursor_x}`).
+
+**Open questions:** none
+
+### Section 5: The rendered pane
+
+**Summary:** 9 cases: 8 Pass, 1 Pass (functional) (5.1: whether headings stand out is a person's call). Level 1 and 2 headings have a rule and no underline (Q3), each alert kind has its own color in both themes (F10, F11 and Q8 fixed), and the tour table falls back to plain rows before it would split a word (Q9). One open question: in `wide.md` the table still splits a two-character CJK word (`東京` as `東` / `京`) at one width before it falls back (Q12).
+
+| Case | Result | What was checked |
+| --- | --- | --- |
+| 5.1 | Pass (functional) | `The GFM tour`, `Lists`, `Code` and the rest in `#7aa2f7` bold, not underlined, with `━` (level 1) or `─` (level 2) under each. Emphasis italic, strong bold, strikethrough struck, `inline code` `#9ece6a`, `link` and the autolink accent and underlined, as their text only. Level 3–6 not in the fixture. Whether they stand out is left to a person |
+| 5.2 | Pass | `•` and `1.` markers in the accent color; nesting indents 2 and 4. A test file at 100 columns (Rendered 48 wide): wrapped rows of a bullet, a nested bullet, an ordered item and a task line up under the item's text |
+| 5.3 | Pass | `☑ A done task`, `☐ A task to do` |
+| 5.4 | Pass | Both code blocks on a `#1f2335` band the pane's width; `rust` in `#737aa2` on the first band row; the tab before `println!` is 4 spaces. Code wraps at the cell at narrow widths (`rende` / `red`), as intended |
+| 5.5 | Pass | Bar and label per kind, dark theme: Note `#7aa2f7`, Tip `#9ece6a`, Important `#bb9af7`, Warning `#e0af68`, Caution `#f7768e`; light theme `#2e5ab8`, `#387068`, `#7847bd`, `#8c6c3e`, `#c64343`, matching `theme.rs`. The plain quote's bar is `md.quote` (`#bb9af7`; Important shares that value). The Warning alert's first row keeps its bullet, `│ • an alert`. The guide's slot table now gives alerts `md.alert.*` (F11 fixed) |
+| 5.6 | Pass | Tree folded, `G` in Rendered at 150, 120, 90, 70, 56, 50, 46, 40, 34, 28 and 22 columns. From 150 to 70 an aligned table, borders straight at every width, the long cell wrapping between words and no other cell broken (`Center`, `code`, `42` whole). From 56 down, plain rows (`Left \| Center \| Right`). A test table with a 57-character URL stays a table at 100 and 80 columns with the URL split, and falls back at 60 |
+| 5.7 | Pass, see Q12 | `wide.md`'s table at 150, 100, 70, 56, 50, 46, 40, 36, 33, 31 and 26 columns (tree open) and 40 to 26 (tree folded): table verticals at the same display columns on every row of each width. At 32 columns with the tree folded the cells split `名前` and `東京` a character a row before the table falls back at 30 (Q12) |
+| 5.8 | Pass | The rule `─` across the pane in `md.rule`; the HTML in `md.meta`, now wrapping by words (`<div>Raw HTML is shown` / `quietly.</div>`); the footnote last as `[^1] The footnote's text.`, its wrapped rows indented under the text |
+| 5.9 | Pass | `title:` and `tags:` in `md.meta`, two plain rows, no heading style or rule; at 40 columns they wrap by words (2.6) |
+
+**Open questions:** Q12
+
+### Q12: Should a CJK word in a table cell count as a word for the plain-rows fallback?
+
+- **Why it's open:** step 13 made a table fall back to plain rows before it splits a word, because a cut word (`4` / `2`) reads as two values. A run of CJK has no spaces, so the wrapper may break between any two characters, and the table still narrows a column far enough to put `東京` (Tokyo) and `名前` on two rows each. It passes the rule as written, but it's the case Q9 was about.
+- **Reproduce:**
+  ```sh
+  export XDG_CONFIG_HOME="$(mktemp -d)"
+  target/release/stede docs/ux-test/fixtures/wide.md
+  ```
+  1. Make the window 32 columns wide.
+  2. Press `<C-l>`, then `G`.
+  3. Narrow it to 30 columns and press `G` again.
+- **You'll see:** at 32, a table whose first column reads `名` / `前`, `東` / `京`, `🍣`, `tab`, one character a row. At 30, plain rows: `名前 | 説明`, `東京 | 首都`.
+- **Expected, by the plan or guide:** 5.6: "when a word of up to 12 cells would have to split, the table falls back to plain rows". The guide and step 13 say nothing about CJK. Step 12 lets Raw break beside a wide character.
+- **Options:** (a) inside a table cell, treat a run of CJK of up to 12 cells as one word when deciding to fall back, so `東京` never splits there; (b) keep it: breaking between CJK characters is normal line breaking, and the table falls back two columns later anyway; (c) use proper line-break rules (UAX #14) everywhere. Recommendation: (b) for now, since it's one width step and CJK readers are used to breaks anywhere, but the owner should judge it with a Japanese speaker if CJK tables matter.
+
+### Section 6: Scroll sync
+
+**Summary:** 8 cases: 6 Pass, 1 Pass (functional) (6.3: smoothness is left to a person), 1 Fail. 6.7 fails only when Rendered leads: inside a long paragraph a resize keeps the same share of the block, not the same text, so the top row's words can land a few rows above the view (F18). With Raw leading, the top text holds at every size, and going back restores the screen exactly from either pane (F12 fixed for Raw; much smaller for Rendered). A new regression: `Enter` in Rendered now sends Rendered back to the start of a long block, losing the reading place (F17, Q13).
+
+| Case | Result | What was checked |
+| --- | --- | --- |
+| 6.1 | Pass | `tour.md`, 24 single `j` in Raw: Rendered shows the same block as Raw's top line (front matter, heading, the paragraph row by row, each item, each task) until Raw reaches its last page at line 21, where both are at their ends, as in the first run |
+| 6.2 | Pass | Focus on Rendered, 22 `j`, then `<C-u>` and `<C-d>`: Raw's top line follows block by block (`3 tags`, `6 # The GFM tour`, `8 A paragraph…` and its rows, `10 ## Lists`, each item, `21`) |
+| 6.3 | Pass (functional) | `long.md`, 60 `j` through the paragraph from each pane, reading each pane's first word: the leader moves 8–9 words (one row) a step; the follower moves one row a step, with one hold or one double step every ~8 steps, since Rendered's rows are a little wider. Smoothness is left to a person |
+| 6.4 | Pass | `G` then `gg` from each pane in `tour.md`, `long.md` and `wide.md`, at 150 and 70 columns: after `G` both panes' last rows are the file's end (`55 [^1]: …` / `[^1] The footnote's text`; `249 The last line.` / `The last line.`), after `gg` both their first. `wide.md` fits on one screen |
+| 6.5 | Pass, see F17 | At 150x12, Rendered scrolled until the table's top border is its first row, `Enter`: Raw shows `46 \| Left \| Center \| Right \|` at its top and takes focus. With Raw folded, `Enter` opens it at line 46 too. But in `long.md`, `Enter` with Rendered at `word237` puts Raw at line 5 and moves Rendered back to `word1` (F17) |
+| 6.6 | Pass | `long.md`, Raw folded, eight `<C-d>` in Rendered (top `Line 23 of the filler…`), Raw opened: Raw's top is `51 Line 23…`, page full. After `G`, fold and open: Raw shows 215–249, last page full |
+| 6.7 | Fail | `long.md`, 40 `j` into the paragraph. Raw leading: at 100x30, 60x20, 200x50 and 40x15 Raw's top row still holds `word294` (it starts at `word292`–`word294`); back at 150x38 the screen matches the first capture exactly. Rendered leading (`word327` at its top): 100x30 → `word340`, 90x30 → `word343`, 200x50 → `word316`, 40x15 → `word312`, so at 100x30 `word327` isn't on screen at all; back at 150x38 it's exact again. Same on a second clean start. F18 |
+| 6.8 | Pass | The short note: both panes start at the top; `j`, `jjj`, `G` in Raw and `jj`, `G` in Rendered leave both at their first rows |
+
+**Exploring resize, folds and line numbers.** `architecture.md` and `long.md` (copies), led by each pane, scrolled mid-document (`150j`), near the end (`G`, `5k`) and inside a long block (`40j`); each of a resize to 90x30 and back, `<leader>e`, `<leader>p`, `<leader>r`, `<leader>n` and `<leader>z` twice. All 72 combinations gave back the first screen exactly. During each change, the leading Raw pane's top row kept the text it had (in a wider row it may start earlier), and near the end it kept the last page full instead. A leading Rendered pane kept its text for folds (the text stays in its top row) but drifted in long paragraphs on resize (F18); a table that falls back to plain rows at the new width maps by share too (`│ Native GUI │…` → `Hard \| No`), which is expected.
+
+**Open questions:** Q13
+
+### Q13: After `Enter` in the rendered pane, should Rendered stay where it was?
+
+- **Why it's open:** `Enter` puts the top block's source at Raw's top, and since #20 makes the pane last moved lead, Rendered then follows Raw back to the start of the block. In a short block that's a row or two. In a long paragraph the reader loses their place in the pane they were reading. The build tested first (`dd971a0`) left Rendered where it was (checked with that build). The code does it on purpose: `rendered.jump` in `crates/stede-core/src/app.rs` calls `rendered_follow_raw()` "in step at once, so a later resize has nothing to move" (**verified** by reading it and by the behavior).
+- **Reproduce:**
+  ```sh
+  export XDG_CONFIG_HOME="$(mktemp -d)"
+  target/release/stede docs/ux-test/fixtures/long.md
+  ```
+  1. In a 150x38 window, press `<C-l>`, then `30j`. Note Rendered's first word (`word237`).
+  2. Press `Enter`.
+- **You'll see:** Raw at `5 word1 word2 …`, focused, and Rendered back at `word1 word2 …`.
+- **Expected, by the plan or guide:** 6.5 and the guide: "Show the top block's source in the raw pane, and move focus there". Neither says Rendered moves; 6.7 and the guide's "keeps your place" suggest it shouldn't.
+- **Options:** (a) put Raw at the source row that holds Rendered's top text (the text, not the block's start), then let Rendered follow, so both show the same words; (b) leave Rendered where it was and make Raw lead from then on, as `dd971a0` did; (c) keep it: `Enter` means "go to this block". Recommendation: (a). It keeps the reader's place and gives Raw the matching line, which is what `Enter` is for; (b) is the small fix if (a) is too much now.
+
+### Section 7: Search
+
+**Summary:** 14 cases, all Pass. Every jump in 7.2 now shows the current match in both panes, `[2/4]` included (Q10's accepted behavior holds), and the invalid-regex note stays when nothing matches (F13 fixed). Sweeps of about 600 jumps through the repo's docs found one new minor fault: a match on an alert's marker (`[!WARNING]`) lights the alert's label in Rendered as an ordinary match, never as the current one (F19).
+
+| Case | Result | What was checked |
+| --- | --- | --- |
+| 7.1 | Pass | `/code` a key at a time: the status line shows `/`, `/c` … `/code` with a reverse-video cell after the text, and the lit cells change after each key in both panes (12 cells each at `/code`) |
+| 7.2 | Pass | `Enter`: `[1/4]`, the current match (`#ff9e64`) on Raw's top row (`code`, the second row of line 8) and on Rendered's row 2. `n`: `[2/4]` `Code` in both (Q10 fixed), `[3/4]`, `[4/4]` in both, then `[1/4]  search hit the end, continuing at the top`; `N` from `[1/4]`: `[4/4]  search hit the top, continuing at the end`. After every jump both panes have current-match cells |
+| 7.3 | Pass | After `G`, `?list` `Enter`: `[1/2]` with `## Lists` at the top; `n`: `[2/2]  search hit the top…` (backward); `N`: forward, `…hit the end…` |
+| 7.4 | Pass | `/list` `Enter`, then `/code` (its highlights show) and `Esc`: status back to `[1/2]`, and the `-e` capture is identical to the one before `/code` |
+| 7.5 | Pass | With no search: `no search yet: / to start one`. After `/code`: `/` `Enter` gives `[2/4]`, again `[3/4]`; `?` `Enter` goes back to `[2/4]` |
+| 7.6 | Pass | `/Code`: `[1/1]`; `/code`: 4 matches |
+| 7.7 | Pass | `tour.md`, `/(x` `Enter`: `pattern not found: (x (not a valid regex)` (F13 fixed). A file with `f(x) and g(x)`: `[1/2]  not a valid regex: searched as plain text`, both lit. (A later `n` says only `pattern not found: (x`; the case asks only about the search itself) |
+| 7.8 | Pass | `pattern not found: nothing-here`; no highlights |
+| 7.9 | Pass | `<leader>h`: highlights 8+8 cells → 0, count gone; `n`: `[2/4]`, highlights back. Also in `architecture.md` after `50j`: `n` finds the next match from the view, lit in both |
+| 7.10 | Pass | `long.md`, `/needle` `Enter` `n`: `[2/2]`, the current match on Raw's top row and Rendered's second, in the long line. After resizing to 100x30, 60x20, 200x50 and back, it stays on screen in both, and `n` still works |
+| 7.11 | Pass | `wide.md`, `/東京`: lit in both while typing; `Enter` `[1/1]`, current in Raw row 12 and Rendered row 13 (the table cell); every row exactly 150 cells, borders straight |
+| 7.12 | Pass | `long.md`, `/filler` `Enter` `[1/120]` at line 7; `120G`, `n`: `[58/120]` at line 121; `G`, `n`: `[105/120]` at line 215 |
+| 7.13 | Pass | From Rendered: `/code` lights the same cells; `Enter` `[1/4]` with the same Raw top; `n` ×4, `N`, both wrap messages, `<leader>h`, `?list` with `Esc` the same as from Raw; focus stays on Rendered |
+| 7.14 | Pass | In one burst: `/word14999`, 2×`Backspace`, `9` → `/word1499`; `<C-u>` → `/`; `needlx`, `Backspace`, `e`, 2×`<C-h>`, `le` → `/needle`, lit; 200 letters, `<C-u>`, `word1500`, `Enter` → `[1/1]` |
+
+**Exploring the jumps.** After each jump, checked that both reader panes have current-match cells, and looked at every jump where one didn't. `architecture.md`: `/tree-sitter`, `/comrak`, `/crate`, `/Vim`, `/theme`, `/plugin` with `n` and `N`, `/the` with `3n` and `5n`, `/Steel`; `user-guide.md` (long tables): `/the`, `/search`, `` /` `` with `4n`; `phase-1.md`: `/\|`; `tour.md`: `/a` through every block (alerts, table, code, HTML, footnote) and an alternation near the end with `n` and `N` from `G`; `long.md`: `/word1[0-9]{2}\b` with `7n` through the long paragraph. Also with Raw, Rendered or the tree folded, after resizing to 100x30 and 60x25 before searching, and resizing to four sizes after a jump (then `n`). A table cell match (`narrow`, `42`) shows in both panes at 150, 90, 70 and 50 columns, as a table and as plain rows. Every jump showed the current match in both panes, except: matches inside a link's URL or in markup (`` ` ``), which Rendered doesn't draw (as the guide says); the known match split across two Rendered rows (`Stee` / `l + tables plugin` in a code block); and F19.
+
+**F19 detail:** `tour.md`, `/warning` `Enter`: `[1/1]`, Raw shows `> [!WARNING]` as the current match, and Rendered lights its `Warning` label in `search.match`, not `search.current`. With `/note`, at `[2/4]` (the `[!NOTE]` line) Rendered has no current-match cell at all, while its `Note` label is lit as an ordinary match.
+
+**Open questions:** none
+
+### Section 8: Keys, the cheat sheet and windows
+
+**Summary:** 1 case, Pass. The cheat sheet is unchanged from the first run.
+
+| Case | Result | What was checked |
+| --- | --- | --- |
+| 8.1 | Pass | `<leader>?` and `F1` each open `Keys`, border and title in the accent color, `<Esc> to close` in its footer. Read whole by scrolling: 77 rows, 70 bindings, each with keys, action and description, under `Normal (all panes)`, `Normal (Raw pane)`, `Normal (Rendered pane)`, `Normal (Files pane)`, `In modals`, `In output modals`. 54 `j` scroll it a row at a time to its end, then stop; `k` moves back a row; `Esc` closes it; a second `F1` closes it too |
+
+**Open questions:** none
+
+### Section 9: Configuration
+
+**Summary:** 5 cases: 4 Pass, 1 Pass (functional) (9.11: readability is a person's call). In 16 colors the built-in themes now use their own values, so code, quotes and each alert kind keep distinct hues (F15 fixed; Q11 holds). The problems window leads with the file's folder and name, so a cut path no longer hides it (F14 fixed).
+
+| Case | Result | What was checked |
+| --- | --- | --- |
+| 9.2 | Pass | `"md.heading" = "#ff0000"` saved while open: `# The GFM tour` and `## Lists` in Raw and `The GFM tour`, `Lists` in Rendered turn `#ff0000`, still bold |
+| 9.6 | Pass | `tree_sid = "left"`, `timeout_ms = 5` and a valid `"md.heading" = "#00ff00"`: a `Config problems` window opens within 0.23 s with the heading `.stede/local.toml  in /private/tmp/…` (the path is cut at the window's edge, the name isn't), `2: ui.tree_sid: unknown key`, `5: keys.timeout_ms: must be 100 to 10000`; headings turn `#00ff00`, so the rest applied |
+| 9.9 | Pass | `flavor = "commonmark"`: the table is one paragraph of pipes, the tasks are bullets reading `[x]` and `[ ]`, `[!NOTE]` shows as text in a quote, the footnote as `[^1]: …`. Emptying the file brings the table back |
+| 9.10 | Pass | A user config with `[ui` under an `XDG_CONFIG_HOME` whose path is over 150 characters: starts, opens `Config problems` headed `stede/config.toml  in /private/tmp/…`, `1: not valid TOML: unclosed table, expected ]`; status `1 config error(s): <Space>c to see them again`; `Esc` closes, `<leader>c` reopens. With `tree_side = "middle"` and `name = "light"`: `2: ui.tree_side: "middle": expected left or right`, and the light theme applies (`#2e5ab8`). `F1` stacks the sheet over it, `Esc` leaves the problems window, `<C-c>` closes both |
+| 9.11 | Pass (functional) | `TERM=xterm-256color COLORTERM=`: no truecolor sequences, only 256-color ones (accent 111, border 239, code 149, quote 141, warning 179). `TERM=xterm COLORTERM=`: only the 16 (no `38;2` or 256-only index). Dark: headings, accent and Note 12, code 2 on a band of 0, quotes and the alert source 5, Warning 11, front matter, rules, borders and line numbers 8; search matches 15 on 4, the current 15 on 1. Light (`[theme] name = "light"`, still 16 colors): accent 4, Warning 3, no code band, search 0 on 6 and 0 on 11. All as in `builtin_16` (`crates/stede-tui/src/ui.rs`). Readability is left to a person |
+
+**Open questions:** none
+
+### Findings and questions from the first run
+
+| ID | Now | Evidence |
+| --- | --- | --- |
+| F1 | Fixed | `--help` lists `-V, --version  Show the version` (1.4) |
+| F4, Q2 | Fixed; accepted behavior holds | Q2's steps: `tour.md` line 8 breaks `` `inline `` / `` code`, a [link]… ``; `long.md` line 5 breaks after `word11`, `word20`, `word29`, never inside a word (4.5) |
+| F5 | Fixed | Front matter and HTML wrap by words in Rendered (2.6, 5.8) |
+| F6, Q6 | Docs fixed | The guide now says one watch covers the folder on macOS and the 4,096 cap applies elsewhere; plan 3.7c is Linux only and the agent's macOS count is 82. Both match `deep_walk` (`crates/stede-services/src/lib.rs`): the `cfg!(target_os = "macos")` branch adds one recursive watch with no cap; elsewhere `walk_dirs` is capped by `deep_limit`; a polled (`/mnt`) root skips the deep walk, so only opened folders are watched, as the guide says. 3.7c itself wasn't run (no Linux) |
+| F7, Q7 | Fixed; accepted behavior holds | Q7's steps: `f1.md` … `f9.md`, `f10.md`, `f11.md`, `f12.md` (3.1) |
+| F8 | Fixed | `> [!NOTE]` and `> [!WARNING]` in `md.quote` (4.1) |
+| F9 | Fixed | The too-large message wraps (4.8) |
+| F10, F11, Q8 | Fixed; accepted behavior holds | Q8's steps: `Note` `#7aa2f7`, `Warning` `#e0af68`, plain quote `#bb9af7`; five distinct kinds in each theme; the guide's slot table lists `md.alert.*` (5.5) |
+| F12 | Fixed for Raw; smaller for Rendered | With Raw leading the top text holds at every size; with Rendered leading it moves up to about 15 words (it was about 100), see F18 (6.7) |
+| F13 | Fixed | `pattern not found: (x (not a valid regex)` (7.7) |
+| F14 | Fixed | The heading leads with `.stede/local.toml` or `stede/config.toml`; the rest of the path is cut (9.6, 9.10) |
+| F15, Q11 | Fixed; accepted behavior holds | Q11's steps: code 2, front matter and line numbers 8, quotes 5 (9.11) |
+| Q3 | Accepted behavior holds | Q3's steps: `The GFM tour` and `Lists` bold, not underlined, with `━` and `─` under them (5.1) |
+| Q4 | Accepted behavior holds | Q4's steps: the tree has the accent border, and `j` moves its selection to `long.md` (1.1) |
+| Q9 | Accepted behavior holds | Q9's steps: plain rows at 34, 56 and 28 columns, `42` never split; see Q12 for CJK (5.6) |
+| Q10 | Accepted behavior holds | Q10's steps: at `[2/4]` the lit `Code` heading is on row 2 of both panes (7.2) |

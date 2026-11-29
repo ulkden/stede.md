@@ -83,7 +83,7 @@ Each step is one PR through the review loop.
   - A pattern that isn't a valid regex says so even when nothing matches
   - `--help` describes `--version`; "can't open" messages wrap; the config problems window shows a file's name even when its path is cut
   - The docs say the 4,096-folder cap doesn't apply on macOS. In the test plan, case 3.7c becomes Linux only and moves out of the agent's cases on macOS
-- [ ] **15. Retest.** The `ux-tester` agent reruns the cases that steps 12 to 14 touch, and records the results
+- [x] **15. Retest.** The `ux-tester` agent reruns the cases that steps 12 to 14 touch, and records the results
 
 ## Phase 0 checks that need real terminals
 

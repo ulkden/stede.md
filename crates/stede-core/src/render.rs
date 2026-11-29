@@ -170,6 +170,23 @@ impl RenderModel {
         Some(i.min(self.blocks.len() - 1))
     }
 
+    /// The block that draws what's on a source line: the one holding it, or
+    /// the alert whose `[!NOTE]` marker it is (drawn as the label).
+    pub fn block_drawing_line(&self, line: usize) -> Option<usize> {
+        let i = self.block_at_line(line)?;
+        let block = &self.blocks[i];
+        let opens_alert = block.containers.iter().any(|c| {
+            matches!(
+                c,
+                Container::Alert {
+                    continuation: false,
+                    ..
+                }
+            )
+        });
+        (block.source.contains(line) || (opens_alert && line < block.source.start)).then_some(i)
+    }
+
     /// The source line a block starts on: where the raw pane goes when a
     /// rendered block is chosen.
     pub fn line_of_block(&self, index: usize) -> Option<usize> {

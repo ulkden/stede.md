@@ -99,7 +99,7 @@ pub struct Reveal {
 struct Marks {
     raw: Option<((usize, usize), (usize, usize))>,
     rendered: ((usize, usize), (usize, usize, usize)),
-    lead: PaneId,
+    lead: Option<PaneId>,
 }
 
 /// The editor state a front end drives.
@@ -135,8 +135,9 @@ pub struct App {
     /// The rendered pane's layout and place.
     rendered: Rendered,
     /// Which reader pane was last moved: after a change of size, the other
-    /// one follows it.
-    lead: PaneId,
+    /// one follows it. `None` after a jump from the rendered pane to its
+    /// source, which leaves the panes apart: each keeps its own place.
+    lead: Option<PaneId>,
     /// The search in force (its matches are lit), if any.
     search: Option<Search>,
     /// The pattern being typed, and the search in force before it began
@@ -194,7 +195,7 @@ impl App {
             line_numbers: true,
             config_line_numbers: None,
             rendered: Rendered::default(),
-            lead: PaneId::Raw,
+            lead: Some(PaneId::Raw),
             search: None,
             prompt: None,
             search_at: None,
@@ -416,7 +417,7 @@ impl App {
                         }
                         self.search_at = None;
                         self.showing_match = false;
-                        self.lead = PaneId::Raw;
+                        self.lead = Some(PaneId::Raw);
                         let (_, width) = self.raw_columns();
                         let height = self.raw_height();
                         if let Some(doc) = self.doc.as_mut() {
@@ -527,11 +528,14 @@ impl App {
         let at_match = self.search_at == Some(before);
         if self.rendered_is_loaded() {
             self.rendered.reflow(height);
-            if self.lead == PaneId::Rendered {
-                self.raw_follow_rendered();
-                self.sync_ends();
-            } else {
-                self.rendered_resync();
+            match self.lead {
+                Some(PaneId::Rendered) => {
+                    self.raw_follow_rendered();
+                    self.sync_ends();
+                }
+                Some(_) => self.rendered_resync(),
+                // Apart: each is back at its own place already.
+                None => {}
             }
         }
         // `n` still steps on from the current match: only the size changed.
@@ -731,7 +735,7 @@ impl App {
             }
         }
         self.search_lit = true;
-        self.lead = PaneId::Raw;
+        self.lead = Some(PaneId::Raw);
         let (_, width) = self.raw_columns();
         let height = self.raw_height();
         if let Some(doc) = self.doc.as_mut() {
@@ -878,13 +882,13 @@ impl App {
                 if self.layout.focus() == PaneId::Rendered {
                     // A counted G already put the raw pane on its line.
                     if self.scroll_rendered(&action.name, times, count) {
-                        self.lead = PaneId::Raw;
+                        self.lead = Some(PaneId::Raw);
                     } else {
                         self.raw_follow_rendered();
-                        self.lead = PaneId::Rendered;
+                        self.lead = Some(PaneId::Rendered);
                     }
                 } else {
-                    self.lead = PaneId::Raw;
+                    self.lead = Some(PaneId::Raw);
                     self.scroll_raw(&action.name, times, count);
                     self.rendered_follow_raw();
                 }
@@ -1021,16 +1025,14 @@ impl App {
                 if let Some(line) = line {
                     // Open the raw pane first: its width sets the position.
                     self.layout.focus_pane(PaneId::Raw);
-                    self.lead = PaneId::Raw;
+                    // The rendered pane stays where it's being read.
+                    self.lead = None;
                     self.showing_match = false;
                     let (_, width) = self.raw_columns();
                     let height = self.raw_height();
                     if let Some(doc) = self.doc.as_mut() {
                         doc.set_position(line, 0, width, height);
                     }
-                    // In step at once, so a later resize has nothing to move.
-                    self.rendered_follow_raw();
-                    self.sync_ends();
                 }
             }
             "line_numbers.toggle" => self.line_numbers = !self.line_numbers,
@@ -1086,12 +1088,12 @@ impl App {
         // a pane folded or opened) re-syncs from the pane last moved, so
         // going back to a width restores the place exactly.
         if new_doc {
-            self.lead = PaneId::Raw;
+            self.lead = Some(PaneId::Raw);
         }
-        if new_doc || (resized && self.lead == PaneId::Raw) {
+        if new_doc || (resized && self.lead == Some(PaneId::Raw)) {
             self.rendered_resync();
         } else {
-            if resized {
+            if resized && self.lead == Some(PaneId::Rendered) {
                 self.raw_follow_rendered();
             }
             // A new layout of the same width (a theme) leaves a search's
@@ -1124,12 +1126,14 @@ impl App {
         // on screen sits at the top, which is also its last page.
         let raw_max = doc.max_position(width, height);
         let raw_end = raw_max != (0, 0) && doc.position() == raw_max;
-        if self.lead == PaneId::Rendered {
-            if self.rendered.can_scroll(height) && self.rendered.at_end(height) {
-                doc.set_position(raw_max.0, raw_max.1, width, height);
+        match self.lead {
+            Some(PaneId::Rendered) => {
+                if self.rendered.can_scroll(height) && self.rendered.at_end(height) {
+                    doc.set_position(raw_max.0, raw_max.1, width, height);
+                }
             }
-        } else if raw_end {
-            self.rendered.to_end(height);
+            Some(_) if raw_end => self.rendered.to_end(height),
+            Some(_) | None => {}
         }
     }
 
@@ -2423,7 +2427,7 @@ mod tests {
     }
 
     #[test]
-    fn after_a_jump_to_source_the_panes_are_in_step() {
+    fn a_jump_to_source_leaves_the_rendered_pane_where_it_was() {
         let line = words();
         let mut app = long_line_app(&line);
         press(&mut app, "<C-l>");
@@ -2431,15 +2435,26 @@ mod tests {
             press(&mut app, "j");
             frame(&mut app, 150, 38, &line);
         }
+        let reading = places(&app).1;
         press(&mut app, "<CR>");
         frame(&mut app, 150, 38, &line);
         let was = places(&app);
-        assert_eq!(was, (0, (0, 0)), "both at the block's start");
-        for keys in ["<leader>n", "<leader>n"] {
+        assert_eq!(was, (0, reading), "raw at the block's source");
+        assert_eq!(app.layout().focus(), PaneId::Raw);
+        // Each pane keeps its own place through changes of size, and back.
+        for keys in ["<leader>n", "<leader>n", "<leader>z", "<leader>z"] {
             press(&mut app, keys);
             frame(&mut app, 150, 38, &line);
         }
         assert_eq!(places(&app), was);
+        frame(&mut app, 70, 20, &line);
+        assert_eq!(places(&app).0, 0, "raw stays on its source line");
+        assert!(places(&app).1.1 > 0, "rendered stays deep in the block");
+        frame(&mut app, 150, 38, &line);
+        assert_eq!(places(&app), was);
+        // Scrolling brings them together again.
+        press(&mut app, "j");
+        assert!(places(&app).1.1 < reading.1);
     }
 
     #[test]

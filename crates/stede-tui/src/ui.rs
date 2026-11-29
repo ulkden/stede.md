@@ -602,15 +602,10 @@ fn draw_rendered(frame: &mut Frame, area: Rect, view: &View, cache: &RenderCache
     }
     let (block, row) = view.rendered.position;
     let height = usize::from(area.height);
-    // The block holding the current match's line is lit brighter.
-    let current_block = view.search.and_then(|s| {
-        let line = s.current_line?;
-        view.rendered
-            .model?
-            .blocks
-            .iter()
-            .position(|b| b.source.contains(line))
-    });
+    // The block drawing the current match's line is lit brighter.
+    let current_block = view
+        .search
+        .and_then(|s| view.rendered.model?.block_drawing_line(s.current_line?));
     let lines: Vec<Line> = cache
         .blocks
         .iter()
@@ -1534,6 +1529,16 @@ mod tests {
         render(&mut app, 70, 14);
         render(&mut app, 100, 20);
         assert_eq!(render(&mut app, 100, 20), scrolled);
+    }
+
+    #[test]
+    fn a_match_on_an_alert_s_marker_shows_as_current_on_its_label() {
+        let text = "intro\n\n> [!WARNING]\n> careful\n\n> [!NOTE]\n> more\n";
+        let mut app = reading(text, 100, 20);
+        press(&mut app, "/warning<CR>");
+        assert_eq!(current_match_shows(&mut app, 100, 20), (true, true));
+        press(&mut app, "<leader>h/note<CR>");
+        assert_eq!(current_match_shows(&mut app, 100, 20), (true, true));
     }
 
     #[test]
