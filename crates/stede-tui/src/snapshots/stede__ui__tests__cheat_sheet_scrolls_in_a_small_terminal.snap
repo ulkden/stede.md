@@ -4,7 +4,7 @@ expression: "render(&mut app, 80, 16)"
 ---
 "┌ Raw ─────────────────────────┐┌ Rendered ────────────────────┐┌ Files ───────┐"
 "│No file open: pick one in the ││No file open: pick one in the ││              │"
-"│       ┌ Keys ────────────────────────────────────────────────────────┐       │"
+"│file tr┌ Keys ────────────────────────────────────────────────────────┐       │"
 "│       │ <Space>c    config.problems       Show the config problems f │       │"
 "│       │ <Space>e    pane.toggle tree      Fold or open a pane: raw,  │       │"
 "│       │ <Space>h    search.off            Clear search highlights    │       │"

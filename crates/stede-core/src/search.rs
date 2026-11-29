@@ -209,6 +209,14 @@ impl Search {
         self.current.map(|i| self.matches[i])
     }
 
+    /// How many matches on lines from `first` (0-based) come before the
+    /// current one.
+    pub fn current_since(&self, first: usize) -> Option<usize> {
+        let current = self.current?;
+        let from = self.matches.partition_point(|m| m.line < first);
+        current.checked_sub(from)
+    }
+
     /// Forgets the current match, so the next step starts from a line
     /// (the view was scrolled away from it).
     pub fn clear_current(&mut self) {

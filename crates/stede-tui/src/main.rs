@@ -34,9 +34,9 @@ Usage: stede [PATH]
 Open a folder or a Markdown file. With a single file, the file tree starts folded.
 
 Options:
-  --probe     Check what this terminal supports (colors, text sizing, images, keys)
-  -h, --help  Show this help
-  -V, --version";
+  --probe        Check what this terminal supports (colors, text sizing, images, keys)
+  -h, --help     Show this help
+  -V, --version  Show the version";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {

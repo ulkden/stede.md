@@ -279,6 +279,36 @@ pub fn prepare(app: &mut App, cache: &mut RenderCache, theme: &Theme, theme_epoc
     if updated || !app.rendered_layout_is_current(generation, width) {
         app.set_rendered_layout(generation, width, cache.heights());
     }
+    // After a search jump: say which row the match is drawn on.
+    if let Some((block, nth)) = app.take_reveal() {
+        let view = app.view();
+        let row = view
+            .search
+            .and_then(|s| match_row(cache.blocks.get(block)?, s.regex, nth));
+        if let Some(row) = row {
+            app.reveal_rendered(block, row);
+        }
+    }
+}
+
+/// The row of a laid-out block holding its match number `nth` (from 0). The
+/// rows can hold fewer matches than the source (markup, link addresses):
+/// then the last. `None` if they hold none.
+fn match_row(rows: &[Line], regex: &regex::Regex, nth: usize) -> Option<usize> {
+    let mut seen = 0;
+    let mut last = None;
+    for (i, row) in rows.iter().enumerate() {
+        let text: String = row.spans.iter().map(|s| s.content.as_ref()).collect();
+        let found = regex.find_iter(&text).filter(|m| !m.is_empty()).count();
+        if found > 0 {
+            seen += found;
+            last = Some(i);
+            if seen > nth {
+                break;
+            }
+        }
+    }
+    last
 }
 
 /// Draws one frame. The view must have been built for this frame's size
@@ -517,6 +547,12 @@ fn highlight(row: Line<'static>, regex: &regex::Regex, lit_style: Style) -> Line
     Line::from(out)
 }
 
+/// What a pane says in place of its content, wrapped so none of it is cut.
+fn notice<'a>(message: &str, theme: &Theme) -> Paragraph<'a> {
+    Paragraph::new(Line::styled(message.to_owned(), Style::new().fg(theme.dim)))
+        .wrap(ratatui::widgets::Wrap { trim: true })
+}
+
 /// The rendered pane: the laid-out blocks from the core's position.
 fn draw_rendered(frame: &mut Frame, area: Rect, view: &View, cache: &RenderCache, theme: &Theme) {
     if area.width == 0 || area.height == 0 {
@@ -528,10 +564,7 @@ fn draw_rendered(frame: &mut Frame, area: Rect, view: &View, cache: &RenderCache
     if !ready {
         // Before a file opens (or while it loads), say what the raw pane says.
         let message = view.raw.message.clone().unwrap_or_default();
-        frame.render_widget(
-            Paragraph::new(Line::styled(message, Style::new().fg(theme.dim))),
-            area,
-        );
+        frame.render_widget(notice(&message, theme), area);
         return;
     }
     let (block, row) = view.rendered.position;
@@ -578,10 +611,7 @@ fn draw_raw(
         return;
     }
     if let Some(message) = &raw.message {
-        frame.render_widget(
-            Paragraph::new(Line::styled(message.as_str(), Style::new().fg(theme.dim))),
-            area,
-        );
+        frame.render_widget(notice(message, theme), area);
         return;
     }
     // The core gives the columns, so rows break where its scrolling counts
@@ -648,10 +678,7 @@ fn draw_tree(frame: &mut Frame, area: Rect, tree: &TreeView, focused: bool, them
     }
     let dim = Style::new().fg(theme.dim);
     if let Some(error) = &tree.error {
-        frame.render_widget(
-            Paragraph::new(Line::styled(format!("can't list: {error}"), dim)),
-            area,
-        );
+        frame.render_widget(notice(&format!("can't list: {error}"), theme), area);
         return;
     }
     if tree.loading {
@@ -1200,6 +1227,104 @@ mod tests {
         });
         open_doc(&mut app, SAMPLE);
         insta::assert_snapshot!(render(&mut app, 100, 30));
+    }
+
+    /// Draws a frame and says whether the current match's color shows in
+    /// each reader pane.
+    fn current_match_shows(app: &mut App, width: u16, height: u16) -> (bool, bool) {
+        let mut terminal = draw_only(app, width, height);
+        let buffer = terminal.backend_mut().buffer().clone();
+        let color = Theme::default().search_current;
+        let view = app.view();
+        let shows = |id| {
+            let pane = view.panes.iter().find(|p| p.id == id).unwrap();
+            let (x, w) = (pane.rect.x, pane.rect.width);
+            (x..x + w).any(|x| (0..height - 1).any(|y| buffer[(x, y)].bg == color))
+        };
+        (shows(PaneId::Raw), shows(PaneId::Rendered))
+    }
+
+    fn reading(text: &str, width: u16, height: u16) -> App {
+        let mut app = App::new(AppOptions {
+            file: Some("/n/a.md".into()),
+            ..AppOptions::default()
+        });
+        app.resize(width, height);
+        open_doc(&mut app, text);
+        render(&mut app, width, height);
+        app
+    }
+
+    #[test]
+    fn every_search_jump_shows_the_match_in_both_panes() {
+        let tour = include_str!("../../../docs/ux-test/fixtures/tour.md");
+        for (width, height) in [(150, 38), (100, 24), (70, 14)] {
+            for pattern in ["code", "list", "the", "a"] {
+                let mut app = reading(tour, width, height);
+                press(&mut app, &format!("/{pattern}<CR>"));
+                for n in 0..30 {
+                    let shows = current_match_shows(&mut app, width, height);
+                    // A match only in markup (a link's address) has nothing
+                    // to light in the rendered pane.
+                    let line = app.view().search.unwrap().current_line.unwrap();
+                    let source = tour.lines().nth(line - 1).unwrap();
+                    let only_markup = source.starts_with("title:")
+                        || source.starts_with("tags:")
+                        || source.starts_with('<');
+                    assert!(shows.0, "raw: /{pattern} step {n} at {width}x{height}");
+                    assert!(
+                        shows.1 || only_markup,
+                        "rendered: /{pattern} step {n} at {width}x{height}, line {line}"
+                    );
+                    press(&mut app, "n");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_match_deep_in_an_uneven_paragraph_shows_in_both_panes() {
+        // Long link addresses fill raw rows but not rendered ones, so a
+        // share of the raw rows says little about the rendered row.
+        let links: String = (0..40)
+            .map(|i| format!("[l{i}](https://example.com/{}) ", "p".repeat(90)))
+            .collect();
+        let words: String = (0..500).map(|i| format!("w{i} ")).collect();
+        for text in [
+            format!("{links}needle {words}needle\n"),
+            format!("{words}needle {links}needle\n"),
+        ] {
+            let mut app = reading(&text, 100, 20);
+            press(&mut app, "/needle<CR>");
+            for step in 0..4 {
+                let shows = current_match_shows(&mut app, 100, 20);
+                assert_eq!(shows, (true, true), "step {step}");
+                press(&mut app, "n");
+            }
+            // A resize with the view still on the match keeps it shown, and
+            // coming back restores the screen.
+            let before = render(&mut app, 100, 20);
+            for (w, h) in [(60, 12), (140, 40)] {
+                // Twice: the second frame is what's seen.
+                render(&mut app, w, h);
+                assert!(current_match_shows(&mut app, w, h).1, "at {w}x{h}");
+            }
+            assert_eq!(render(&mut app, 100, 20), before);
+        }
+    }
+
+    #[test]
+    fn a_pane_message_wraps_rather_than_being_cut() {
+        let mut app = App::new(AppOptions {
+            file: Some("/n/a.md".into()),
+            ..AppOptions::default()
+        });
+        app.handle_event(stede_core::io::ServiceEvent::Opened {
+            path: "/n/a.md".into(),
+            result: Err("too large to open (20.1 MiB; the limit is 20 MiB)".into()),
+        });
+        let screen = render(&mut app, 60, 10);
+        assert!(screen.contains("MiB)"), "{screen}");
     }
 
     #[test]

@@ -109,6 +109,30 @@ impl Rendered {
         self.keep();
     }
 
+    /// Makes sure `row` of `block` is on screen, moving it to the top if it
+    /// isn't.
+    pub fn reveal(&mut self, block: usize, row: usize, height: usize) {
+        if block >= self.heights.len() {
+            return;
+        }
+        let row = row.min(self.rows_of(block) - 1);
+        let above = (block, row) < (self.block, self.row);
+        // Rows from the top of the view down to it, counted no further than
+        // the pane is tall.
+        let mut below = true;
+        if !above {
+            let (mut at, mut seen) = (self.block, 0);
+            while at < block && seen < height + self.row {
+                seen += self.rows_of(at);
+                at += 1;
+            }
+            below = at < block || seen + row >= self.row + height;
+        }
+        if above || below {
+            self.set_position(block, row, height);
+        }
+    }
+
     /// Whether it's taller than a pane `height` rows tall.
     pub fn can_scroll(&self, height: usize) -> bool {
         self.max_position(height) != (0, 0)
@@ -226,6 +250,26 @@ mod tests {
         assert_eq!(r.position(), (1, 3));
         r.set_layout(1, 40, vec![2, 30, 8], 4);
         assert_eq!(r.position(), (1, 17));
+    }
+
+    #[test]
+    fn reveal_moves_only_to_show_what_is_off_screen() {
+        let mut r = Rendered::default();
+        r.set_layout(1, 40, vec![3, 3, 20, 3], 5);
+        r.set_position(1, 1, 5);
+        // On screen: rows (1,1) to (2,2).
+        for (block, row) in [(1, 1), (1, 2), (2, 0), (2, 2)] {
+            r.reveal(block, row, 5);
+            assert_eq!(r.position(), (1, 1), "({block}, {row}) shows already");
+        }
+        r.reveal(2, 3, 5);
+        assert_eq!(r.position(), (2, 3), "just below");
+        r.reveal(0, 2, 5);
+        assert_eq!(r.position(), (0, 2), "above");
+        r.reveal(3, 2, 5);
+        assert_eq!(r.position(), (2, 18), "the last page stays full");
+        r.reveal(99, 0, 5);
+        assert_eq!(r.position(), (2, 18));
     }
 
     #[test]

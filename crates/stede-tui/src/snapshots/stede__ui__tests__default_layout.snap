@@ -4,7 +4,7 @@ expression: "render(&mut app, 60, 8)"
 ---
 "┌ Raw ─────────────────┐┌ Rendered ────────────┐┌ Files ───┐"
 "│No file open: pick one││No file open: pick one││          │"
-"│                      ││                      ││          │"
+"│in the file tree      ││in the file tree      ││          │"
 "│                      ││                      ││          │"
 "│                      ││                      ││          │"
 "│                      ││                      ││          │"

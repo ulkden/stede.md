@@ -119,6 +119,10 @@ pub struct App {
     /// The pattern being typed, and the search in force before it began
     /// (kept for Esc).
     prompt: Option<(Direction, String, Option<Search>)>,
+    /// A search jump the rendered pane hasn't checked yet: the match's
+    /// block, and how many of the block's matches come before it. The front
+    /// end knows which row that is.
+    reveal: Option<(usize, usize)>,
     /// Where the last search jump left the raw pane: `n` steps on from the
     /// current match only while the view is still there.
     search_at: Option<(usize, usize)>,
@@ -170,11 +174,17 @@ impl App {
             search: None,
             prompt: None,
             search_at: None,
+            reveal: None,
             search_lit: true,
             tree_watched: false,
             tree_filter: TreeFilter::default(),
             config_tree_filter: None,
         };
+        // A folder opened with no file starts in the tree: picking one is
+        // all there is to do.
+        if options.root.is_some() && options.file.is_none() {
+            app.layout.focus_pane(PaneId::Tree);
+        }
         // The config first: it sets what the first listing shows.
         if let Some(root) = options.root {
             let (tree, _) = Tree::new(root, options.file.clone());
@@ -493,10 +503,10 @@ impl App {
             self.rendered.reflow(height);
             if self.lead == PaneId::Rendered {
                 self.raw_follow_rendered();
+                self.sync_ends();
             } else {
-                self.rendered_follow_raw();
+                self.rendered_resync(at_match);
             }
-            self.sync_ends();
         }
         // `n` still steps on from the current match: only the size changed.
         if at_match {
@@ -705,10 +715,7 @@ impl App {
             doc.set_position(m.line, row, width, height);
             self.search_at = Some(doc.position());
         }
-        self.rendered_follow_raw();
-        // Near the end the raw pane stops at its last page: the rendered
-        // pane goes to its end too, where the match is.
-        self.sync_ends();
+        self.rendered_follow_match();
         if wrapped {
             self.message = Some(match direction {
                 Direction::Forward => "search hit the end, continuing at the top".into(),
@@ -759,6 +766,7 @@ impl App {
             }
             Step::Run { action, count } => {
                 self.message = None;
+                self.reveal = None;
                 if let Err(e) = self.run(&action, count) {
                     self.message = Some(e);
                 }
@@ -935,9 +943,19 @@ impl App {
                             .as_ref()
                             .is_some_and(|s| s.compiled == Compiled::Literal);
                         // A new pattern finds from here: a match on the top line counts.
-                        self.search_step(direction, true, 1)?;
-                        if literal && self.message.is_none() {
-                            self.message = Some("not a valid regex: searched as plain text".into());
+                        let found = self.search_step(direction, true, 1);
+                        if !literal {
+                            found?;
+                        } else {
+                            // Say so whatever came of it, found or not.
+                            const NOTE: &str = "not a valid regex: searched as plain text";
+                            if let Err(e) = found {
+                                return Err(format!("{e} ({NOTE})"));
+                            }
+                            self.message = Some(match self.message.take() {
+                                Some(message) => format!("{message} ({NOTE})"),
+                                None => NOTE.into(),
+                            });
                         }
                     }
                     None => {}
@@ -1038,11 +1056,17 @@ impl App {
             self.lead = PaneId::Raw;
         }
         if new_doc || (resized && self.lead == PaneId::Raw) {
-            self.rendered_follow_raw();
-        } else if resized {
-            self.raw_follow_rendered();
+            self.rendered_resync(at_match);
+        } else {
+            if resized {
+                self.raw_follow_rendered();
+            }
+            // A new layout of the same width (a theme) leaves a search's
+            // view alone: its match must stay on screen.
+            if !at_match {
+                self.sync_ends();
+            }
         }
-        self.sync_ends();
         if at_match {
             self.search_at = self.doc.as_ref().map(Doc::position);
         }
@@ -1081,15 +1105,76 @@ impl App {
         self.rendered.is_current(generation, width)
     }
 
+    /// Shows the current match in the rendered pane. It follows the match
+    /// rather than the raw pane's top: near the end the raw pane stops at
+    /// its last page, above the match, and a rendered pane sent to its own
+    /// end could leave the match above it.
+    fn rendered_follow_match(&mut self) {
+        let Some(m) = self.search.as_ref().and_then(Search::current) else {
+            return;
+        };
+        let (_, width) = self.raw_columns();
+        let Some(doc) = self.doc.as_ref() else {
+            return;
+        };
+        let row = doc
+            .line(m.line)
+            .map_or(0, |l| crate::text::row_at(l, width, m.start));
+        // The estimate puts the match at the top, as far as shares tell.
+        // The front end then says which row it's really on.
+        self.reveal = doc
+            .model
+            .block_at_line(m.line + 1)
+            .filter(|&b| doc.model.blocks[b].source.contains(m.line + 1))
+            .and_then(|b| {
+                let first = doc.model.blocks[b].source.start - 1;
+                Some((b, self.search.as_ref()?.current_since(first)?))
+            });
+        self.rendered_follow(m.line, row);
+    }
+
+    /// The rendered match to check, once: the block, and how many of the
+    /// block's matches come before it. Answer with
+    /// [`reveal_rendered`](Self::reveal_rendered).
+    pub fn take_reveal(&mut self) -> Option<(usize, usize)> {
+        self.reveal.take()
+    }
+
+    /// The front end found the current match on `row` of rendered block
+    /// `block`: scrolls there if it's off screen.
+    pub fn reveal_rendered(&mut self, block: usize, row: usize) {
+        let height = self.raw_height();
+        self.rendered.reveal(block, row, height);
+    }
+
+    /// Brings the rendered pane along after the raw pane or a size changed:
+    /// to the match if a search left the view here, else to the raw top.
+    fn rendered_resync(&mut self, at_match: bool) {
+        if at_match && self.search.as_ref().and_then(Search::current).is_some() {
+            self.rendered_follow_match();
+        } else {
+            self.rendered_follow_raw();
+            self.sync_ends();
+        }
+    }
+
     /// Puts the rendered pane where the raw pane is: the block for the raw
     /// pane's top line, at the same share of the block's raw rows.
     fn rendered_follow_raw(&mut self) {
+        let Some((top, row)) = self.doc.as_ref().map(Doc::position) else {
+            return;
+        };
+        self.rendered_follow(top, row);
+    }
+
+    /// Puts the rendered pane at the place matching row `row` of source
+    /// line `top` (0-based).
+    fn rendered_follow(&mut self, top: usize, row: usize) {
         let height = self.raw_height();
         let (_, width) = self.raw_columns();
         let Some(doc) = self.doc.as_mut() else {
             return;
         };
-        let (top, row) = doc.position();
         let line = top + 1;
         let Some(block) = doc.model.block_at_line(line) else {
             self.rendered.set_position(0, 0, height);
@@ -1355,6 +1440,26 @@ impl App {
     }
 }
 
+/// A config file's heading: its folder and name first, then where that is,
+/// so a window too narrow for the whole path cuts the part that matters
+/// least.
+fn file_heading(file: &Path) -> String {
+    let parent = file.parent().filter(|p| p.file_name().is_some());
+    let Some(above) = parent.and_then(Path::parent) else {
+        return file.display().to_string();
+    };
+    let short = file
+        .strip_prefix(above)
+        .unwrap_or(file)
+        .display()
+        .to_string();
+    if above.as_os_str().is_empty() {
+        short
+    } else {
+        format!("{short}  in {}", above.display())
+    }
+}
+
 /// Config problems as modal lines: each file's name, then one indented line
 /// per problem (`line: key: message`). Long paths stay on their own line, so
 /// what matters (the line, key and message) isn't cut off at the modal's edge.
@@ -1368,7 +1473,7 @@ fn problem_lines(problems: &[&crate::config::ConfigError]) -> Vec<String> {
     }
     let mut lines = Vec::new();
     for file in files {
-        lines.push(file.display().to_string());
+        lines.push(file_heading(file));
         let mut in_file: Vec<_> = problems.iter().filter(|p| p.file == file).collect();
         // Top to bottom, the order they're fixed in. Stable, so a line's
         // problems keep the order they were found in.
@@ -2326,6 +2431,57 @@ mod tests {
             press(&mut app, "n");
             let next = app.view().search.unwrap().position.unwrap();
             assert_eq!(next.0, at.0 % at.1 + 1, "{rows} rows");
+        }
+    }
+
+    #[test]
+    fn a_folder_starts_in_the_tree_and_a_file_in_the_raw_pane() {
+        let folder = App::new(AppOptions {
+            root: Some("/p".into()),
+            ..AppOptions::default()
+        });
+        assert_eq!(folder.layout().focus(), PaneId::Tree);
+        let file = App::new(AppOptions {
+            root: Some("/p".into()),
+            file: Some("/p/a.md".into()),
+            ..AppOptions::default()
+        });
+        assert_eq!(file.layout().focus(), PaneId::Raw);
+    }
+
+    #[test]
+    fn a_bad_regex_says_so_whether_or_not_it_is_found() {
+        let note = "not a valid regex: searched as plain text";
+        let mut app = search_app();
+        press(&mut app, "/(x<CR>");
+        assert_eq!(
+            app.view().status.message.as_deref(),
+            Some(format!("pattern not found: (x ({note})").as_str())
+        );
+        opened(&mut app, "/p/a.md", "a (x b\n");
+        press(&mut app, "/(x<CR>");
+        assert_eq!(app.view().status.message.as_deref(), Some(note));
+        // A wrap's message keeps it too.
+        press(&mut app, "?(x<CR>");
+        let message = app.view().status.message.clone().unwrap();
+        assert!(message.contains(note), "{message}");
+    }
+
+    #[test]
+    fn config_file_headings_lead_with_the_folder_and_name() {
+        for (path, heading) in [
+            (
+                "/long/way/to/proj/.stede/local.toml",
+                ".stede/local.toml  in /long/way/to/proj",
+            ),
+            (
+                "~/.config/stede/config.toml",
+                "stede/config.toml  in ~/.config",
+            ),
+            (".stede/local.toml", ".stede/local.toml"),
+            ("c.toml", "c.toml"),
+        ] {
+            assert_eq!(file_heading(Path::new(path)), heading);
         }
     }
 

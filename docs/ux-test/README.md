@@ -6,9 +6,9 @@ This plan checks what the automated tests don't: that the built `stede` binary b
 
 | Who | Cases | How |
 | --- | --- | --- |
-| `ux-tester` agent (`.claude/agents/ux-tester.md`) | 1.1–1.6, 2.1–2.7, 3.1–3.6, 3.7b, 3.7c, 3.8, 4.1–4.10, 5.1–5.9, 6.1–6.8, 7.1–7.14, 8.1–8.6, 9.1–9.11 (83 cases) | Drives the release binary in a private tmux server and reads the screen, with its colors and text styles |
+| `ux-tester` agent (`.claude/agents/ux-tester.md`) | 1.1–1.6, 2.1–2.7, 3.1–3.6, 3.7b, 3.8, 4.1–4.10, 5.1–5.9, 6.1–6.8, 7.1–7.14, 8.1–8.6, 9.1–9.11, and 3.7c on Linux (82 cases on macOS, 83 on Linux) | Drives the release binary in a private tmux server and reads the screen, with its colors and text styles |
 | A person | [`usability.md`](usability.md): tasks, questionnaire, and how things look and feel in real terminals | By hand |
-| Needs a machine we may not have | 3.7, and 8.7 under Windows Terminal with WSL. 8.7 under tmux inside a real terminal is part of `usability.md`. The ★ cases in GNOME Terminal need Linux | By hand |
+| Needs a machine we may not have | 3.7, and 8.7 under Windows Terminal with WSL. 3.7c needs Linux. 8.7 under tmux inside a real terminal is part of `usability.md`. The ★ cases in GNOME Terminal need Linux | By hand |
 
 What the agent's run can't show:
 
@@ -48,7 +48,7 @@ Some cases need a file you make on the spot; each says how.
 
 | # | Do | Expect | ✓ |
 | --- | --- | --- | --- |
-| 1.1 ★ | `stede docs/ux-test/fixtures` | Raw, rendered and file tree panes, with the tree on the right. One pane has the accent border (focus). No file is open yet, and the reader panes say so | |
+| 1.1 ★ | `stede docs/ux-test/fixtures` | Raw, rendered and file tree panes, with the tree on the right. The tree has the accent border (focus). No file is open yet, and the reader panes say so | |
 | 1.2 ★ | `stede docs/ux-test/fixtures/tour.md` | The file opens in both reader panes, and the tree starts folded to a strip | |
 | 1.3 | `stede docs/ux-test/fixtures/does-not-exist.md` | A clear error, not a crash or a blank screen | |
 | 1.4 | `stede --help`, then `stede --version` | Usage text, then a version number; neither starts the UI | |
@@ -71,7 +71,7 @@ Some cases need a file you make on the spot; each says how.
 
 | # | Do | Expect | ✓ |
 | --- | --- | --- | --- |
-| 3.1 | Open the fixtures folder and look at the tree | Folders first, then files. No `ignored.md`, `.hidden.md` or `.gitignore` | |
+| 3.1 | Open the fixtures folder and look at the tree | Folders first, then files, sorted by name with numbers in order (`f2` before `f10`). No `ignored.md`, `.hidden.md` or `.gitignore` | |
 | 3.1b | In the tree, `H`, then `I`, then both again | `H` shows `.hidden.md` and `.gitignore`, never `.git`. `I` shows `ignored.md`, and with both on, `.stede/` too if you've made it (the fixtures' `.gitignore` leaves it out). The title says `+hidden` and `+ignored` while they show, and open folders update too | |
 | 3.1c | Set `[tree]` with `show_hidden = true` in `docs/ux-test/fixtures/.stede/local.toml` and save; press `H`; save the file again unchanged | Dotfiles show on save. `H` hides them, and saving again without changing the setting doesn't bring them back | |
 | 3.2 | `j`, `k`, `gg` and `G`, plus the arrow keys | The selection moves and stays visible in a long list | |
@@ -81,7 +81,7 @@ Some cases need a file you make on the spot; each says how.
 | 3.6 | With the folder open, create a file in another shell: `touch docs/ux-test/fixtures/new.md`, then delete it | It appears in the tree within about a second, then goes | |
 | 3.7 | On WSL, open a folder under `/mnt/c/` and repeat 3.6 there | The same, perhaps a little slower (it polls) | |
 | 3.7b | Open a large repository (thousands of folders, a big ignored `node_modules` or `target`), then run a build or `git checkout` in it | Start-up, scrolling and the tree feel the same as in a small folder. The whole-tree watch is groundwork for later features (project search, links): there's nothing new to see yet, only nothing to slow down | |
-| 3.7c | Open a folder with more than 4,096 subfolders (`mkdir -p /tmp/deep && cd /tmp/deep && mkdir d{1..5000}`) | Starts normally, and says once that only the first 4,096 folders are watched | |
+| 3.7c | Linux only (macOS watches the whole folder with one watch). Open a folder with more than 4,096 subfolders (`mkdir -p /tmp/deep && cd /tmp/deep && mkdir d{1..5000}`) | Starts normally, and says once that only the first 4,096 folders are watched | |
 | 3.8 | Open a folder with thousands of files (`mkdir /tmp/many && touch /tmp/many/f{1..5000}.md`) | The tree fills without freezing the UI; scrolling stays smooth | |
 
 ## 4. The raw pane
@@ -131,12 +131,12 @@ Some cases need a file you make on the spot; each says how.
 | # | Do | Expect | ✓ |
 | --- | --- | --- | --- |
 | 7.1 ★ | In `tour.md`, `/code` | The status line shows `/code` with a cursor. Matches light up in both panes as you type | |
-| 7.2 ★ | `Enter`, then `n` several times, then `N` | The first match is at the top of the raw pane, and the rendered pane follows. `[k/N]` counts on the status line; wrapping past the end says so | |
+| 7.2 ★ | `Enter`, then `n` several times, then `N` | The first match is at the top of the raw pane, and the rendered pane follows; after every jump the current match shows in both panes. `[k/N]` counts on the status line; wrapping past the end says so | |
 | 7.3 | `?list` then `Enter`, then `n` | Searches backward; `n` keeps going backward | |
 | 7.4 | `/code` then `Esc` while a different search is active | Typing stops, and the earlier search and its highlights come back | |
 | 7.5 | `/` then `Enter` | Repeats the last search | |
 | 7.6 | `/Code` and `/code` | Smart case: `Code` finds only the capitalized one, `code` finds all | |
-| 7.7 | `/(x` | Searches the text `(x` and says it wasn't a valid regex | |
+| 7.7 | `/(x` | Searches the text `(x` and says it wasn't a valid regex, whether or not it's found | |
 | 7.8 | `/nothing-here` | "pattern not found" | |
 | 7.9 | `<leader>h`, then `n` | The highlights go; `n` still works and lights them again | |
 | 7.10 ★ | In `long.md`, `/needle` | The match deep in the long line is on screen and lit, in both panes | |
