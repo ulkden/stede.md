@@ -979,7 +979,10 @@ mod tests {
         let (sink, rx) = collecting();
         let services = Services::start(sink).unwrap();
         services.watch_config(vec![file.clone()]);
-        std::thread::sleep(Duration::from_millis(200));
+        // The watch starts in the background, and nothing says when it's
+        // live. A folder made before then is never reported, and macOS can
+        // take more than a few hundred milliseconds.
+        std::thread::sleep(Duration::from_secs(2));
         std::fs::create_dir(dir.join("stede")).unwrap();
         // Creating the folder is reported (with no layers yet)...
         assert!(wait_for(&rx, |e| matches!(
