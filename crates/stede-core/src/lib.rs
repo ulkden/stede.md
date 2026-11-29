@@ -23,7 +23,7 @@ pub mod theme;
 pub mod tree;
 pub mod view;
 
-pub use app::{App, AppOptions, Handled};
+pub use app::{App, AppOptions, Handled, Reveal};
 
 /// The app's display name.
 pub const APP_NAME: &str = "STEDE.md";

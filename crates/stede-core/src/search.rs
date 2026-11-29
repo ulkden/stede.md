@@ -82,6 +82,56 @@ fn has_capital(pattern: &str) -> bool {
     false
 }
 
+/// The byte ranges of `line` that Markdown links probably don't draw: a
+/// link's address (`](…)`) or reference label (`][…]`). In order. A guess:
+/// text such as `grid[row][col]` looks the same, so what's counted with it
+/// must be checked against what's drawn.
+pub fn link_targets(line: &str) -> Vec<std::ops::Range<usize>> {
+    let bytes = line.as_bytes();
+    let mut ranges = Vec::new();
+    let mut i = 0;
+    // Once an opener of a kind finds no end, stop looking for that kind:
+    // rescanning the rest of a long line for each would stall.
+    let (mut no_paren, mut no_bracket) = (false, false);
+    while i + 1 < bytes.len() {
+        let close = match (bytes[i], bytes[i + 1]) {
+            (b']', b'(') if !no_paren => b')',
+            (b']', b'[') if !no_bracket => b']',
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        let (open, start) = (bytes[i + 1], i + 2);
+        let mut depth = 1;
+        let mut end = start;
+        while end < bytes.len() {
+            if bytes[end] == close {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            } else if bytes[end] == open {
+                depth += 1;
+            }
+            end += 1;
+        }
+        // Unclosed, it's text like any other.
+        if end < bytes.len() {
+            ranges.push(start..end);
+            i = end + 1;
+        } else {
+            if close == b')' {
+                no_paren = true;
+            } else {
+                no_bracket = true;
+            }
+            i = start;
+        }
+    }
+    ranges
+}
+
 /// A regex that matches nothing.
 fn nothing() -> Regex {
     Regex::new(r"[^\s\S]").expect("an empty class is a valid regex")
@@ -209,6 +259,31 @@ impl Search {
         self.current.map(|i| self.matches[i])
     }
 
+    /// Counts the matches on lines `lines` (0-based) that aren't `hidden`
+    /// (by line and byte), and which of them the current one is, from 0:
+    /// `None` if it's hidden or elsewhere. `hidden` is called in document
+    /// order.
+    pub fn count_in(
+        &self,
+        lines: std::ops::Range<usize>,
+        mut hidden: impl FnMut(usize, usize) -> bool,
+    ) -> (Option<usize>, usize) {
+        let from = self.matches.partition_point(|m| m.line < lines.start);
+        let (mut current, mut total) = (None, 0);
+        for (i, m) in self.matches.iter().enumerate().skip(from) {
+            if m.line >= lines.end {
+                break;
+            }
+            if !hidden(m.line, m.start) {
+                if self.current == Some(i) {
+                    current = Some(total);
+                }
+                total += 1;
+            }
+        }
+        (current, total)
+    }
+
     /// Forgets the current match, so the next step starts from a line
     /// (the view was scrolled away from it).
     pub fn clear_current(&mut self) {
@@ -293,6 +368,19 @@ mod tests {
 
     fn search(pattern: &str) -> Search {
         Search::new(pattern, Direction::Forward, TEXT.lines())
+    }
+
+    #[test]
+    fn link_targets_are_what_the_rendered_pane_leaves_out() {
+        let line = "a [b](http://c.d/(e)) f ![g](h) [i][j] k](unclosed";
+        let hidden: Vec<&str> = link_targets(line).into_iter().map(|r| &line[r]).collect();
+        assert_eq!(hidden, ["http://c.d/(e)", "h", "j"]);
+        assert!(link_targets("plain (text) [here]").is_empty());
+        // Thousands of unclosed openers are one pass, not one each.
+        let line = "](".repeat(200_000);
+        let start = std::time::Instant::now();
+        assert!(link_targets(&line).is_empty());
+        assert!(start.elapsed() < std::time::Duration::from_millis(200));
     }
 
     #[test]

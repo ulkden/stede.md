@@ -3,8 +3,8 @@ source: crates/stede-tui/src/ui.rs
 expression: "render(&mut app, 60, 8)"
 ---
 "┌ Raw ──────────────────────┐┌ Rendered ──────────────────┐F"
-"│No file open: pick one in t││No file open: pick one in th│i"
-"│                           ││                            │l"
+"│No file open: pick one in  ││No file open: pick one in   │i"
+"│the file tree              ││the file tree               │l"
 "│                           ││                            │e"
 "│                           ││                            │s"
 "│                           ││                            │ "

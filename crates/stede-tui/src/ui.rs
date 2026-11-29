@@ -10,11 +10,11 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
-use stede_core::App;
 use stede_core::doc::LineKind;
 use stede_core::layout::PaneId;
 use stede_core::modal::{self, Modal, ModalBody};
 use stede_core::text::wrap_rows_mapped;
+use stede_core::{App, Reveal};
 
 pub use crate::rendered::RenderCache;
 use stede_core::view::{PaneView, RawView, STATUS_ROWS, SearchView, TreeView, View};
@@ -279,6 +279,69 @@ pub fn prepare(app: &mut App, cache: &mut RenderCache, theme: &Theme, theme_epoc
     if updated || !app.rendered_layout_is_current(generation, width) {
         app.set_rendered_layout(generation, width, cache.heights());
     }
+    // After a search jump: say which row the match is drawn on.
+    if let Some(want) = app.take_reveal()
+        && let Some(rows) = cache.blocks.get(want.block)
+        && let Some(row) = match_row(rows, &want)
+    {
+        app.reveal_rendered(want.block, row);
+    }
+}
+
+/// Past this many rows a block is searched a row at a time, so a match
+/// that wraps isn't found: joining rows would cost on every jump.
+const JOINED_ROWS: usize = 4096;
+
+/// The row of a laid-out block where each match in it starts, in order.
+fn drawn_match_rows(rows: &[Line], regex: &regex::Regex) -> Vec<usize> {
+    let text = |row: &Line| -> String { row.spans.iter().map(|s| s.content.as_ref()).collect() };
+    // A word split partway fills its row: no row is wider.
+    let full = rows.iter().map(Line::width).max().unwrap_or(0);
+    let mut found = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let line = text(row);
+        let end = line.len();
+        // On the row by itself, as it's lit, so `$` means the row's end.
+        let alone = regex.find_iter(&line).filter(|m| !m.is_empty()).count();
+        found.extend(std::iter::repeat_n(i, alone));
+        // And any that wraps: read on into the next row, past its quote bar
+        // and indent.
+        if rows.len() <= JOINED_ROWS
+            && let Some(next) = rows.get(i + 1)
+        {
+            let next = text(next);
+            let next = next.trim_start_matches(['│', ' ']);
+            // Matches starting on this row and ending on the next.
+            let across = |between: &str| {
+                let joined = format!("{line}{between}{next}");
+                regex
+                    .find_iter(&joined)
+                    .filter(|m| m.start() < end && m.end() > end + between.len())
+                    .count()
+            };
+            // Wrapped at a space, put back; or, a full row, partway through
+            // a word (a path, a long line of code).
+            let mut wrapped = across(" ");
+            if row.width() + 1 >= full {
+                wrapped = wrapped.max(across(""));
+            }
+            found.extend(std::iter::repeat_n(i, wrapped));
+        }
+    }
+    found
+}
+
+/// The row of a laid-out block holding the match wanted. The source says
+/// which one it is, but not everything is drawn as written (an alert's
+/// label adds a match, a code block's title drops one), so that's trusted
+/// only when the block draws as many as the source counted; otherwise the
+/// match nearest where it should be. `None` if the block draws none.
+fn match_row(rows: &[Line], want: &Reveal) -> Option<usize> {
+    let found = drawn_match_rows(rows, &want.regex);
+    match want.nth {
+        Some(nth) if found.len() == want.total => found.get(nth).copied(),
+        _ => found.into_iter().min_by_key(|row| row.abs_diff(want.near)),
+    }
 }
 
 /// Draws one frame. The view must have been built for this frame's size
@@ -517,6 +580,12 @@ fn highlight(row: Line<'static>, regex: &regex::Regex, lit_style: Style) -> Line
     Line::from(out)
 }
 
+/// What a pane says in place of its content, wrapped so none of it is cut.
+fn notice<'a>(message: &str, theme: &Theme) -> Paragraph<'a> {
+    Paragraph::new(Line::styled(message.to_owned(), Style::new().fg(theme.dim)))
+        .wrap(ratatui::widgets::Wrap { trim: true })
+}
+
 /// The rendered pane: the laid-out blocks from the core's position.
 fn draw_rendered(frame: &mut Frame, area: Rect, view: &View, cache: &RenderCache, theme: &Theme) {
     if area.width == 0 || area.height == 0 {
@@ -528,10 +597,7 @@ fn draw_rendered(frame: &mut Frame, area: Rect, view: &View, cache: &RenderCache
     if !ready {
         // Before a file opens (or while it loads), say what the raw pane says.
         let message = view.raw.message.clone().unwrap_or_default();
-        frame.render_widget(
-            Paragraph::new(Line::styled(message, Style::new().fg(theme.dim))),
-            area,
-        );
+        frame.render_widget(notice(&message, theme), area);
         return;
     }
     let (block, row) = view.rendered.position;
@@ -578,10 +644,7 @@ fn draw_raw(
         return;
     }
     if let Some(message) = &raw.message {
-        frame.render_widget(
-            Paragraph::new(Line::styled(message.as_str(), Style::new().fg(theme.dim))),
-            area,
-        );
+        frame.render_widget(notice(message, theme), area);
         return;
     }
     // The core gives the columns, so rows break where its scrolling counts
@@ -648,10 +711,7 @@ fn draw_tree(frame: &mut Frame, area: Rect, tree: &TreeView, focused: bool, them
     }
     let dim = Style::new().fg(theme.dim);
     if let Some(error) = &tree.error {
-        frame.render_widget(
-            Paragraph::new(Line::styled(format!("can't list: {error}"), dim)),
-            area,
-        );
+        frame.render_widget(notice(&format!("can't list: {error}"), theme), area);
         return;
     }
     if tree.loading {
@@ -1200,6 +1260,294 @@ mod tests {
         });
         open_doc(&mut app, SAMPLE);
         insta::assert_snapshot!(render(&mut app, 100, 30));
+    }
+
+    /// Draws a frame and says whether the current match's color shows in
+    /// each reader pane.
+    fn current_match_shows(app: &mut App, width: u16, height: u16) -> (bool, bool) {
+        let mut terminal = draw_only(app, width, height);
+        let buffer = terminal.backend_mut().buffer().clone();
+        let color = Theme::default().search_current;
+        let view = app.view();
+        let shows = |id| {
+            let pane = view.panes.iter().find(|p| p.id == id).unwrap();
+            let (x, w) = (pane.rect.x, pane.rect.width);
+            (x..x + w).any(|x| (0..height - 1).any(|y| buffer[(x, y)].bg == color))
+        };
+        (shows(PaneId::Raw), shows(PaneId::Rendered))
+    }
+
+    fn reading(text: &str, width: u16, height: u16) -> App {
+        let mut app = App::new(AppOptions {
+            file: Some("/n/a.md".into()),
+            ..AppOptions::default()
+        });
+        app.resize(width, height);
+        open_doc(&mut app, text);
+        render(&mut app, width, height);
+        app
+    }
+
+    #[test]
+    fn every_search_jump_shows_the_match_in_both_panes() {
+        let tour = include_str!("../../../docs/ux-test/fixtures/tour.md");
+        for (width, height) in [(150, 38), (100, 24), (70, 14)] {
+            for pattern in ["code", "list", "the", "a"] {
+                let mut app = reading(tour, width, height);
+                press(&mut app, &format!("/{pattern}<CR>"));
+                for n in 0..30 {
+                    let shows = current_match_shows(&mut app, width, height);
+                    // A match only in markup (a link's address) has nothing
+                    // to light in the rendered pane.
+                    let line = app.view().search.unwrap().current_line.unwrap();
+                    let source = tour.lines().nth(line - 1).unwrap();
+                    let only_markup = source.starts_with("title:")
+                        || source.starts_with("tags:")
+                        || source.starts_with('<');
+                    assert!(shows.0, "raw: /{pattern} step {n} at {width}x{height}");
+                    assert!(
+                        shows.1 || only_markup,
+                        "rendered: /{pattern} step {n} at {width}x{height}, line {line}"
+                    );
+                    press(&mut app, "n");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_match_deep_in_an_uneven_paragraph_shows_in_both_panes() {
+        // Long link addresses fill raw rows but not rendered ones, so a
+        // share of the raw rows says little about the rendered row.
+        let links: String = (0..40)
+            .map(|i| format!("[l{i}](https://example.com/{}) ", "p".repeat(90)))
+            .collect();
+        let words: String = (0..500).map(|i| format!("w{i} ")).collect();
+        for text in [
+            format!("{links}needle {words}needle\n"),
+            format!("{words}needle {links}needle\n"),
+        ] {
+            let mut app = reading(&text, 100, 20);
+            press(&mut app, "/needle<CR>");
+            for step in 0..4 {
+                let shows = current_match_shows(&mut app, 100, 20);
+                assert_eq!(shows, (true, true), "step {step}");
+                press(&mut app, "n");
+            }
+            // A resize with the view still on the match keeps it shown, and
+            // coming back restores the screen.
+            let before = render(&mut app, 100, 20);
+            for (w, h) in [(60, 12), (140, 40)] {
+                // Twice: the second frame is what's seen.
+                render(&mut app, w, h);
+                assert!(current_match_shows(&mut app, w, h).1, "at {w}x{h}");
+            }
+            assert_eq!(render(&mut app, 100, 20), before);
+        }
+    }
+
+    /// The text drawn in the rendered pane.
+    fn rendered_text(app: &mut App, width: u16, height: u16) -> String {
+        let mut terminal = draw_only(app, width, height);
+        let buffer = terminal.backend_mut().buffer().clone();
+        let view = app.view();
+        let pane = view.panes.iter().find(|p| p.id == PaneId::Rendered);
+        let (x, w) = pane.map(|p| (p.rect.x, p.rect.width)).unwrap();
+        (1..height - 2)
+            .map(|y| {
+                (x + 1..x + w - 1)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn a_search_counts_only_the_matches_the_rendered_pane_draws() {
+        // Each link has the word in its text and again in its address, and
+        // a mark after it that says which link it is.
+        let text: String = (0..60)
+            .map(|i| format!("[github](https://github.com/org/r{i}) m{i}m and some filler. "))
+            .collect();
+        let mut app = reading(&format!("{text}\n"), 90, 14);
+        press(&mut app, "/github<CR>");
+        for step in 0..120 {
+            let shown = rendered_text(&mut app, 90, 14);
+            // Even steps are link texts; odd ones addresses, not drawn.
+            if step % 2 == 0 {
+                let mark = format!("m{}m", step / 2);
+                assert!(shown.contains(&mark), "step {step}: no {mark} in {shown}");
+            }
+            press(&mut app, "n");
+        }
+    }
+
+    #[test]
+    fn a_match_that_wraps_is_found_on_the_row_it_starts() {
+        let rows = |texts: &[&str]| -> Vec<Line<'static>> {
+            texts.iter().map(|t| Line::raw(t.to_string())).collect()
+        };
+        let found = |rows: &[Line], pattern: &str| {
+            drawn_match_rows(rows, &regex::Regex::new(pattern).unwrap())
+        };
+        let wrapped = rows(&["│ say hello", "│ world, hello", "│ world"]);
+        assert_eq!(found(&wrapped, "hello world"), [0, 1]);
+        assert_eq!(found(&wrapped, "world"), [1, 2], "counted once");
+        // A word split partway through fills its row.
+        let split = rows(&["docs/arch.m", "d and more"]);
+        assert_eq!(found(&split, "md"), [0]);
+        // A short row ended at a space: its words don't run together.
+        let short = rows(&["the end", "less is more here"]);
+        assert!(found(&short, "endless").is_empty());
+        // `$` is the row's end, joined or not.
+        assert_eq!(found(&wrapped, "hello$"), [0, 1]);
+    }
+
+    #[test]
+    fn the_count_is_trusted_only_when_the_layout_agrees() {
+        let rows: Vec<Line> = ["x", "-", "-", "x", "-", "x"].map(Line::raw).to_vec();
+        let want = |nth, total, near| Reveal {
+            block: 0,
+            nth,
+            total,
+            near,
+            regex: regex::Regex::new("x").unwrap(),
+        };
+        assert_eq!(match_row(&rows, &want(Some(2), 3, 0)), Some(5));
+        // Counts differ: the one nearest where it should be.
+        assert_eq!(match_row(&rows, &want(Some(2), 4, 4)), Some(3));
+        assert_eq!(match_row(&rows, &want(Some(0), 2, 5)), Some(5));
+        assert_eq!(match_row(&rows, &want(None, 3, 1)), Some(0));
+    }
+
+    /// Searches for `pattern` and, at each of `marks` in turn, checks the
+    /// rendered pane shows the text beside the match that's current.
+    fn every_jump_shows(text: &str, pattern: &str, marks: &[&str]) {
+        let mut app = reading(text, 90, 14);
+        press(&mut app, &format!("/{pattern}<CR>"));
+        for (step, mark) in marks.iter().enumerate() {
+            let shown = rendered_text(&mut app, 90, 14);
+            assert!(
+                mark.is_empty() || shown.contains(mark),
+                "/{pattern} step {step}: no {mark:?} in {shown}"
+            );
+            press(&mut app, "n");
+        }
+    }
+
+    /// Filler that wraps to many rows.
+    fn filler(rows: usize) -> String {
+        "some words to fill a row with, and then a few more of them. ".repeat(rows * 2 / 3)
+    }
+
+    #[test]
+    fn text_drawn_unlike_its_source_does_not_lose_the_match() {
+        let f = filler(30);
+        // An alert's label adds a match the source doesn't have there.
+        every_jump_shows(
+            &format!("> [!NOTE]\n> {f} AA note {f} BB note {f}\n"),
+            "note",
+            // The first match is the marker itself: the label.
+            &["Note", "AA", "BB"],
+        );
+        // Brackets that look like a link's label but are drawn.
+        every_jump_shows(
+            &format!("AA grid[row][col] {f} BB col {f} CC grid[row][col] {f}\n"),
+            "col",
+            &["AA", "BB", "CC"],
+        );
+        // A code fence's title is source, but only its language is drawn.
+        let code: String = (0..40).map(|i| format!("line {i}\n")).collect();
+        every_jump_shows(
+            &format!("```bash title=setup\nsetup AA\n{code}setup BB\n```\n"),
+            "setup",
+            // The first match is the title itself, which isn't drawn.
+            &["", "AA", "BB"],
+        );
+        // `$` matches at each row's end.
+        every_jump_shows(
+            &format!("---\na: AA true\n{}z: BB true\n---\n", "k: v\n".repeat(40)),
+            "true$",
+            &["AA", "BB"],
+        );
+        // A link's address, hidden, with marks beside each drawn match.
+        let links: String = (0..12)
+            .map(|i| format!("[site](https://site.example/site) M{i}M {} ", filler(3)))
+            .collect();
+        every_jump_shows(&format!("{links}\n"), "M\\d+M", &["M0M", "M1M", "M2M"]);
+    }
+
+    #[test]
+    fn a_search_made_with_the_rendered_pane_folded_shows_when_it_opens() {
+        // The ending is taller drawn than in source, so going to the end
+        // would leave the match above the screen.
+        let text = format!(
+            "{}AA needle\n\n{}",
+            "word\n\n".repeat(30),
+            "## tail\n\n".repeat(7)
+        );
+        let mut app = App::new(AppOptions {
+            file: Some("/n/a.md".into()),
+            ..AppOptions::default()
+        });
+        app.resize(100, 20);
+        press(&mut app, "<leader>p");
+        open_doc(&mut app, &text);
+        render(&mut app, 100, 20);
+        press(&mut app, "/needle<CR>");
+        let screen = render(&mut app, 100, 20);
+        // The raw pane stopped at its last page, above the match's line.
+        assert!(screen.contains("tail"), "{screen}");
+        assert!(app.view().raw.lines[0].1 != "AA needle");
+        press(&mut app, "<leader>p");
+        render(&mut app, 100, 20);
+        let shown = rendered_text(&mut app, 100, 20);
+        assert!(shown.contains("AA needle"), "{shown}");
+    }
+
+    #[test]
+    fn a_resize_follows_the_match_only_until_a_key_moves_on() {
+        // The ending is taller drawn (headings get rules) than in source.
+        let text: String = (1..=60)
+            .map(|i| format!("## Part {i}\n\nword\n\n"))
+            .collect();
+        let mut app = reading(
+            &format!("{text}needle\n\n{}", "## tail\n\n".repeat(7)),
+            100,
+            20,
+        );
+        press(&mut app, "/needle<CR>");
+        let at_match = render(&mut app, 100, 20);
+        // Hidden highlights change nothing about where a resize goes.
+        press(&mut app, "<leader>h");
+        let unlit = render(&mut app, 100, 20);
+        render(&mut app, 70, 14);
+        assert!(rendered_text(&mut app, 70, 14).contains("needle"));
+        assert_eq!(render(&mut app, 100, 20), unlit);
+        assert!(at_match.contains("needle"));
+        // The raw pane is at its end: j moves only the rendered pane, to
+        // its own end, and a resize keeps it there.
+        press(&mut app, "j");
+        let scrolled = render(&mut app, 100, 20);
+        assert_ne!(scrolled, unlit);
+        render(&mut app, 70, 14);
+        render(&mut app, 100, 20);
+        assert_eq!(render(&mut app, 100, 20), scrolled);
+    }
+
+    #[test]
+    fn a_pane_message_wraps_rather_than_being_cut() {
+        let mut app = App::new(AppOptions {
+            file: Some("/n/a.md".into()),
+            ..AppOptions::default()
+        });
+        app.handle_event(stede_core::io::ServiceEvent::Opened {
+            path: "/n/a.md".into(),
+            result: Err("too large to open (20.1 MiB; the limit is 20 MiB)".into()),
+        });
+        let screen = render(&mut app, 60, 10);
+        assert!(screen.contains("MiB)"), "{screen}");
     }
 
     #[test]

@@ -76,7 +76,7 @@ Each step is one PR through the review loop.
   - A table falls back to plain rows before it splits a word in a cell. Words longer than 12 cells may still split, so one long URL doesn't force the fallback
   - The built-in themes name their own 16-color values. Colors the user sets still take the nearest of the 16
   - The raw pane colors an alert's marker line as a quote
-- [ ] **14. Starting focus, tree order, search and messages** (Q4, Q6, Q7, Q10, F1, F9, F13, F14)
+- [x] **14. Starting focus, tree order, search and messages** (Q4, Q6, Q7, Q10, F1, F9, F13, F14)
   - Opening a folder with no file focuses the tree
   - The tree sorts numbers by value (`f2` before `f10`)
   - When a search moves the view, the current match is on screen in both reader panes, even if the rendered pane then isn't on its last page

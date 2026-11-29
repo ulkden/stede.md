@@ -29,7 +29,7 @@ The screen has three panes and a status line:
 
 - **Raw** shows the file as written, with line numbers, colored by block (headings, code, quotes, rules, front matter).
 - **Rendered** shows it formatted: headings, lists and task lists, tables, code blocks, quotes, alerts (`> [!NOTE]`), links and footnotes. It's read-only.
-- **Files** is the folder's tree. It hides dotfiles and anything `.gitignore` leaves out; `H` and `I` in the tree show them (its title then says `+hidden` or `+ignored`). Git's own `.git` folder always stays hidden.
+- **Files** is the folder's tree. Opening a folder starts you here; opening a file starts you in Raw, with the tree folded. It lists folders first, then files, sorted by name ignoring case, with numbers in order (`chapter-2` before `chapter-10`). It hides dotfiles and anything `.gitignore` leaves out; `H` and `I` in the tree show them (its title then says `+hidden` or `+ignored`). Git's own `.git` folder always stays hidden.
 - **The status line** shows the mode, keys you're partway through typing, the search count (`[3/12]`) and the open file. Messages and errors show there too.
 
 Both reader panes wrap long lines between words; a word wider than the pane is split, and code in the rendered pane wraps at the pane's edge.
@@ -101,8 +101,9 @@ Press `/` to search forward, or `?` to search backward, from the raw or the rend
 - An empty pattern (`/` then `Enter`) repeats the last search.
 - `n` goes to the next match in the search's direction, and `N` the other way. When the search wraps past the end of the file, the status line says so.
 - If you've scrolled away from the last match, `n` searches on from where you are.
+- A jump shows the match in both reader panes. Near the end of a file, that can leave the rendered pane short of its own end.
 
-Patterns are regular expressions ([Rust regex syntax](https://docs.rs/regex/latest/regex/#syntax)) with **smart case**. If a pattern has no capital letters, case doesn't matter; if it has one, case counts. Letters in escapes like `\W` don't count. A pattern that isn't a valid regex, such as `(x`, is searched as plain text, and the status line says so.
+Patterns are regular expressions ([Rust regex syntax](https://docs.rs/regex/latest/regex/#syntax)) with **smart case**. If a pattern has no capital letters, case doesn't matter; if it has one, case counts. Letters in escapes like `\W` don't count. A pattern that isn't a valid regex, such as `(x`, is searched as plain text, and the status line says so, whether or not anything matches.
 
 In the rendered pane, matches are found in the text as drawn. A pattern with Markdown markup in it (`**bold**`) lights only in the raw pane.
 
@@ -111,7 +112,7 @@ In the rendered pane, matches are found in the text as drawn. A pattern with Mar
 - Markdown files (`.md`, `.markdown`, `.mdown`, `.mkd`, `.mkdn`, `.mdx`, `.mdtext`) are rendered. Other text files are shown in the rendered pane as one code block.
 - Files over 20 MiB and binary files don't open; the pane says why.
 - When the open file changes on disk, it reloads and keeps your place. Folders shown in the tree update when files are added or removed.
-- STEDE.md watches the whole folder you open, skipping what the tree hides (dotfiles and ignored folders, unless you show them), and walks it again when a `.gitignore` or `.ignore` changes (git's own excludes, `.git/info/exclude`, aren't watched). It watches at most 4,096 folders, and says so once if there are more; folders you open in the tree are watched either way. Opening a single file waits until you unfold the tree. On WSL, folders under `/mnt/` are polled, so there only the folders you open are watched. If the system's own limit on watches runs out (on Linux, `fs.inotify.max_user_watches`), STEDE.md says so once.
+- STEDE.md watches the whole folder you open, skipping what the tree hides (dotfiles and ignored folders, unless you show them), and walks it again when a `.gitignore` or `.ignore` changes (git's own excludes, `.git/info/exclude`, aren't watched). On macOS one watch covers the whole folder. Elsewhere, such as Linux, it watches at most 4,096 folders, and says so once if there are more; folders you open in the tree are watched either way. Opening a single file waits until you unfold the tree. On WSL, folders under `/mnt/` are polled, so there only the folders you open are watched. If the system's own limit on watches runs out (on Linux, `fs.inotify.max_user_watches`), STEDE.md says so once.
 
 ## Configuration
 

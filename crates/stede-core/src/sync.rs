@@ -109,6 +109,41 @@ impl Rendered {
         self.keep();
     }
 
+    /// Shows row `row` of `block`. A block that fits the pane shows whole,
+    /// so nothing in it is missed; of a taller one, just the row has to.
+    /// Moves only if what's wanted is off screen, putting it at the top.
+    pub fn reveal(&mut self, block: usize, row: usize, height: usize) {
+        if block >= self.heights.len() {
+            return;
+        }
+        let rows = self.rows_of(block);
+        if rows <= height {
+            if !(self.shows(block, 0, height) && self.shows(block, rows - 1, height)) {
+                self.set_position(block, 0, height);
+            }
+        } else {
+            let row = row.min(rows - 1);
+            if !self.shows(block, row, height) {
+                self.set_position(block, row, height);
+            }
+        }
+    }
+
+    /// Whether row `row` of `block` is on screen.
+    fn shows(&self, block: usize, row: usize, height: usize) -> bool {
+        if (block, row) < (self.block, self.row) {
+            return false;
+        }
+        // Rows from the top of the view down to it, counted no further than
+        // the pane is tall.
+        let (mut at, mut above) = (self.block, 0);
+        while at < block && above < height + self.row {
+            above += self.rows_of(at);
+            at += 1;
+        }
+        at == block && above + row < self.row + height
+    }
+
     /// Whether it's taller than a pane `height` rows tall.
     pub fn can_scroll(&self, height: usize) -> bool {
         self.max_position(height) != (0, 0)
@@ -165,9 +200,12 @@ impl Rendered {
     /// (wrapped rows of its source lines) along, at the same share of its
     /// rendered rows. Measuring in rows, not lines, keeps a block whose lines
     /// differ in length (one long line, one short) in step.
-    pub fn follow(&mut self, block: usize, into: usize, total: usize, height: usize) {
+    /// Returns the row of the block it aimed for, which the last page may
+    /// stop it short of.
+    pub fn follow(&mut self, block: usize, into: usize, total: usize, height: usize) -> usize {
         let row = into * self.rows_of(block) / total.max(1);
         self.set_position(block, row, height);
+        row
     }
 
     /// The share of the top block scrolled past: `(block, row, rows)`, for the
@@ -226,6 +264,40 @@ mod tests {
         assert_eq!(r.position(), (1, 3));
         r.set_layout(1, 40, vec![2, 30, 8], 4);
         assert_eq!(r.position(), (1, 17));
+    }
+
+    #[test]
+    fn reveal_moves_only_to_show_what_is_off_screen() {
+        let mut r = Rendered::default();
+        r.set_layout(1, 40, vec![3, 3, 20, 3], 5);
+        r.set_position(1, 1, 5);
+        // Row by row in a block taller than the pane: (1,1) to (2,2) show.
+        for row in [0, 1, 2] {
+            r.reveal(2, row, 5);
+            assert_eq!(r.position(), (1, 1), "row {row} shows already");
+        }
+        r.reveal(2, 3, 5);
+        assert_eq!(r.position(), (2, 3), "just below");
+        r.reveal(2, 1, 5);
+        assert_eq!(r.position(), (2, 1), "above");
+        r.reveal(99, 0, 5);
+        assert_eq!(r.position(), (2, 1));
+    }
+
+    #[test]
+    fn reveal_shows_a_block_that_fits_whole() {
+        let mut r = Rendered::default();
+        r.set_layout(1, 40, vec![3, 3, 20, 3], 5);
+        // Its second row is in view, its first isn't.
+        r.set_position(1, 1, 5);
+        r.reveal(1, 2, 5);
+        assert_eq!(r.position(), (1, 0));
+        r.reveal(1, 0, 5);
+        assert_eq!(r.position(), (1, 0));
+        r.reveal(0, 0, 5);
+        assert_eq!(r.position(), (0, 0));
+        r.reveal(3, 0, 5);
+        assert_eq!(r.position(), (2, 18), "the last page stays full");
     }
 
     #[test]

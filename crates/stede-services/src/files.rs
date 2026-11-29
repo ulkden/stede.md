@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Folder listings for the file tree.
 
+use std::cmp::Ordering;
 use std::io::Read;
 use std::path::Path;
 
@@ -108,8 +109,41 @@ pub(crate) fn tree_walker(dir: &Path, filter: TreeFilter) -> ignore::WalkBuilder
     walker
 }
 
+/// Orders names as people count them: a run of digits compares by its
+/// value, so `f2` comes before `f10`. Everything else compares by character.
+fn natural(a: &str, b: &str) -> Ordering {
+    /// Splits off the digits `s` starts with.
+    fn digits(s: &str) -> (&str, &str) {
+        s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()))
+    }
+    let (mut a, mut b) = (a, b);
+    loop {
+        let (Some(x), Some(y)) = (a.chars().next(), b.chars().next()) else {
+            return a.len().cmp(&b.len());
+        };
+        if x.is_ascii_digit() && y.is_ascii_digit() {
+            let ((first, rest_a), (second, rest_b)) = (digits(a), digits(b));
+            // By value, however long: without leading zeros, the longer
+            // number is bigger.
+            let (first, second) = (
+                first.trim_start_matches('0'),
+                second.trim_start_matches('0'),
+            );
+            let by_value = first.len().cmp(&second.len()).then(first.cmp(second));
+            if by_value != Ordering::Equal {
+                return by_value;
+            }
+            (a, b) = (rest_a, rest_b);
+        } else if x != y {
+            return x.cmp(&y);
+        } else {
+            (a, b) = (&a[x.len_utf8()..], &b[y.len_utf8()..]);
+        }
+    }
+}
+
 /// A folder's entries: folders first, then files, each sorted by name
-/// ignoring case. Hidden entries (dotfiles) and anything `.gitignore`,
+/// ignoring case, numbers by value (`f2`, then `f10`). Hidden entries (dotfiles) and anything `.gitignore`,
 /// `.ignore` or git's excludes leave out are skipped, in or out of a git repo.
 /// Symlinks to folders count as folders.
 ///
@@ -138,7 +172,7 @@ pub fn list_dir(dir: &Path, filter: TreeFilter) -> Result<Vec<Entry>, String> {
     entries.sort_by(|a, b| {
         b.is_dir
             .cmp(&a.is_dir)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| natural(&a.name.to_lowercase(), &b.name.to_lowercase()))
             .then_with(|| a.name.cmp(&b.name))
     });
     Ok(entries)
@@ -155,6 +189,50 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn names_with_numbers_sort_by_value() {
+        let mut names = [
+            "f10",
+            "f2",
+            "f1",
+            "f01",
+            "a",
+            "f",
+            "f2a",
+            "f2.md",
+            "10",
+            "9",
+            "chapter-10",
+            "chapter-2",
+            "v1.10",
+            "v1.9",
+            "x99999999999999999999999999",
+            "x1",
+        ];
+        names.sort_by(|a, b| natural(a, b).then_with(|| a.cmp(b)));
+        assert_eq!(
+            names,
+            [
+                "9",
+                "10",
+                "a",
+                "chapter-2",
+                "chapter-10",
+                "f",
+                "f01",
+                "f1",
+                "f2",
+                "f2.md",
+                "f2a",
+                "f10",
+                "v1.9",
+                "v1.10",
+                "x1",
+                "x99999999999999999999999999",
+            ]
+        );
     }
 
     #[test]
