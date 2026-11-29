@@ -1,6 +1,22 @@
-# Phase 1 manual UX test plan: the reader
+# Phase 1 test plan: the reader
 
-This plan checks by hand what automated tests can't: how the reader looks and feels in real terminals. It covers everything phase 1 ships. The user guide (`docs/user-guide.md`) describes the expected behavior; where this plan and the guide disagree, one of them has a bug.
+This plan checks what the automated tests don't: that the built `stede` binary behaves as described when it runs in a terminal. It covers everything phase 1 ships. How it looks and feels to use is a separate document for a person, [`usability.md`](usability.md). The user guide (`docs/user-guide.md`) describes the expected behavior; where this plan and the guide disagree, one of them has a bug.
+
+## Who runs what
+
+| Who | Cases | How |
+| --- | --- | --- |
+| `ux-tester` agent (`.claude/agents/ux-tester.md`) | 1.1–1.6, 2.1–2.7, 3.1–3.6, 3.7b, 3.7c, 3.8, 4.1–4.10, 5.1–5.9, 6.1–6.8, 7.1–7.14, 8.1–8.6, 9.1–9.11 (83 cases) | Drives the release binary in a private tmux server and reads the screen, with its colors and text styles |
+| A person | [`usability.md`](usability.md): tasks, questionnaire, and how things look and feel in real terminals | By hand |
+| Needs a machine we may not have | 3.7, and 8.7 under Windows Terminal with WSL. 8.7 under tmux inside a real terminal is part of `usability.md`. The ★ cases in GNOME Terminal need Linux | By hand |
+
+What the agent's run can't show:
+
+- **Real terminals.** It tests inside tmux, which has its own ideas about character widths and colors. A pass says nothing about iTerm2, Ghostty, kitty or any other terminal.
+- **Real key presses.** tmux injects keys straight into the program, so the terminal's own key encoding and any Escape delay aren't tested.
+- **Judgement.** Where a case says something should be smooth, readable or stand out, the agent checks only what can be measured: the characters, colors, styles and timings. The rest is in `usability.md`.
+
+The agent records each section as it finishes it, in the results file for the phase (`results-phase-1.md`): a summary, then any open questions, each with steps that reproduce the state that raised it.
 
 ## Before you start
 
@@ -24,7 +40,7 @@ The fixtures in `docs/ux-test/fixtures/`:
 
 Some cases need a file you make on the spot; each says how.
 
-**Terminals:** run the whole plan once in your main terminal. Then run the cases marked **★** in each other target terminal: Ghostty, Terminal.app, kitty, WezTerm, GNOME Terminal, Windows Terminal under WSL, and tmux inside one of them. Use `stede --probe` first in each one (see the "Phase 0 checks" table in `docs/phase-1.md`).
+**Terminals:** the cases marked **★** are the ones that can differ between terminals. The agent runs them only in tmux. For real terminals (iTerm2, Ghostty, Terminal.app, kitty, WezTerm, GNOME Terminal, Windows Terminal under WSL, and tmux inside one of them), use the compatibility pass in `usability.md`. Use `stede --probe` first in each one (see the "Phase 0 checks" table in `docs/phase-1.md`).
 
 **Recording:** tick each case, or write what happened instead. Note the terminal, its size, and any config you had loaded. A screenshot helps for anything visual.
 
@@ -162,17 +178,11 @@ Use `docs/ux-test/fixtures/.stede/local.toml` (git ignores it). For each case, *
 
 ## 10. Feel
 
-These have no single right answer; write down impressions.
-
-- Is the default layout's split between raw, rendered and tree comfortable at your usual terminal size?
-- Do the dark and light themes read well, in your terminal's own colors and in true color?
-- Does anything feel slow: opening a big folder, scrolling a long file, typing a search?
-- Is anything surprising, or missing from the cheat sheet?
-- Where did you reach for a key that wasn't there?
+Moved to [`usability.md`](usability.md), where a person answers these after the tasks.
 
 ## Reporting
 
-For each failure, open an issue with:
+The agent writes failures into the results file. For a failure found by hand, open an issue, or add it to the same file, with:
 - the case number
 - the terminal and its size
 - the steps
