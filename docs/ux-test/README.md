@@ -103,12 +103,12 @@ Some cases need a file you make on the spot; each says how.
 
 | # | Do | Expect | ✓ |
 | --- | --- | --- | --- |
-| 5.1 ★ | Open `tour.md` and read the rendered pane top to bottom | Headings stand out (level 1 and 2 underlined); emphasis, strong, strikethrough and inline code look different; links show their text | |
+| 5.1 ★ | Open `tour.md` and read the rendered pane top to bottom | Headings stand out (level 1 and 2 with a rule under them); emphasis, strong, strikethrough and inline code look different; links show their text | |
 | 5.2 | Lists in `tour.md` | Bullets and numbers. Nested lists indent, and wrapped items line up under their text, not their bullet | |
 | 5.3 | Tasks | Done and open tasks have different checkboxes | |
 | 5.4 ★ | Code blocks | A colored band. The language shows, and the tab is spaces | |
 | 5.5 | Quotes and alerts | A bar on the left. Each alert has its label (Note, Warning) in its own color, and the alert that opens with a list keeps its bullet on the first item | |
-| 5.6 ★ | The table, at full width, then fold the tree and narrow the terminal | Aligned columns with straight borders. As the pane narrows, cells wrap; when it can't fit, the table falls back to plain rows rather than breaking | |
+| 5.6 ★ | The table, at full width, then fold the tree and narrow the terminal | Aligned columns with straight borders. As the pane narrows, cells wrap between words; when a word of up to 12 cells would have to split, the table falls back to plain rows | |
 | 5.7 ★ | `wide.md`'s table | Borders stay straight with CJK and emoji in the cells | |
 | 5.8 | The rule, the HTML and the footnote | A rule across the pane, the HTML shown quietly, and the footnote at the end with its number | |
 | 5.9 | Front matter | Shown quietly, not as a heading or a rule | |

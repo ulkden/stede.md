@@ -70,7 +70,7 @@ Each step is one PR through the review loop.
   - Drawing, scrolling and search use the same rows
   - Front matter and raw HTML wrap by words in the rendered pane. Code blocks there still wrap at the cell
   - A resize, a fold or the line-number toggle keeps the place: the raw pane keeps the same text in its top row, the rendered pane the same share of its top block. The pane last scrolled leads and the other follows. Going back restores both exactly
-- [ ] **13. The rendered pane and colors** (Q3, Q8, Q9, Q11, F8)
+- [x] **13. The rendered pane and colors** (Q3, Q8, Q9, Q11, F8)
   - Level 1 and 2 headings keep their rule and lose the underline. Reword case 5.1 to match
   - Each alert kind has its own theme slot (`md.alert.note`, `.tip`, `.important`, `.warning`, `.caution`), with a distinct default in each theme. Fix the user guide's slot table, which gives the alerts' bar to `md.quote` (F11)
   - A table falls back to plain rows before it splits a word in a cell. Words longer than 12 cells may still split, so one long URL doesn't force the fallback

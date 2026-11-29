@@ -135,10 +135,11 @@ fn alert_label(kind: AlertKind) -> &'static str {
 
 fn alert_color(kind: AlertKind, theme: &Theme) -> ratatui::style::Color {
     match kind {
-        AlertKind::Note => theme.accent,
-        AlertKind::Tip => theme.code,
-        AlertKind::Important => theme.quote,
-        AlertKind::Warning | AlertKind::Caution => theme.heading,
+        AlertKind::Note => theme.alert_note,
+        AlertKind::Tip => theme.alert_tip,
+        AlertKind::Important => theme.alert_important,
+        AlertKind::Warning => theme.alert_warning,
+        AlertKind::Caution => theme.alert_caution,
     }
 }
 
@@ -237,12 +238,8 @@ fn block_rows(
 fn content_rows(block: &Block, width: usize, theme: &Theme) -> Vec<Vec<Span<'static>>> {
     match &block.kind {
         BlockKind::Heading { level, text } => {
+            // Levels 1 and 2 get a rule under them, not an underline too.
             let base = Style::new().fg(theme.heading).add_modifier(Modifier::BOLD);
-            let base = if *level >= 3 {
-                base
-            } else {
-                base.add_modifier(Modifier::UNDERLINED)
-            };
             let mut rows = wrap_spans(&styled(text, base, theme), width);
             if *level <= 2 {
                 let w = rows
@@ -412,6 +409,33 @@ fn wrap_spans(pieces: &[(String, Style)], width: usize) -> Vec<Vec<Span<'static>
             }
         }
     }
+    // A word whose style changes partway (`code`, then a comma) is several
+    // tokens: it wraps as one.
+    let wide = |t: &str| {
+        t.chars()
+            .next()
+            .is_some_and(|c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0) > 1)
+    };
+    let glued: Vec<bool> = (0..tokens.len())
+        .map(|i| {
+            i > 0 && {
+                let (before, this) = (&tokens[i - 1], &tokens[i]);
+                let words = !before.2 && !this.2 && !wide(&before.0) && !wide(&this.0);
+                // `breaks` is sorted, as pushed: a long paragraph has many.
+                words && breaks.binary_search(&i).is_err()
+            }
+        })
+        .collect();
+    // For each token, the cells from it to the end of its word.
+    let mut to_word_end = vec![0; tokens.len()];
+    for i in (0..tokens.len()).rev() {
+        let rest = if glued.get(i + 1) == Some(&true) {
+            to_word_end[i + 1]
+        } else {
+            0
+        };
+        to_word_end[i] = tokens[i].0.width() + rest;
+    }
     let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
     let mut col = 0;
     let mut next_break = 0;
@@ -432,7 +456,10 @@ fn wrap_spans(pieces: &[(String, Style)], width: usize) -> Vec<Vec<Span<'static>
             }
             continue;
         }
-        if col + w > width && col > 0 {
+        // At a word's start, all of it must fit; inside one too long for a
+        // row, each part as it comes.
+        let need = if glued[i] { w } else { to_word_end[i] };
+        if col + need > width && col > 0 {
             // Trim a trailing space before wrapping.
             if let Some(last) = rows.last_mut()
                 && last.last().is_some_and(|s| s.content == " ")
@@ -468,6 +495,20 @@ fn wrap_spans(pieces: &[(String, Style)], width: usize) -> Vec<Vec<Span<'static>
     rows
 }
 
+/// A table keeps words this wide or narrower whole, or falls back to plain
+/// rows. Longer ones (a URL) may split, so one doesn't force plain rows.
+const TABLE_WORD: usize = 12;
+
+/// The cells of the longest run in `text` that wrapping keeps together.
+fn longest_word(text: &str) -> usize {
+    text.split(|c: char| {
+        c == ' ' || c == '\n' || unicode_width::UnicodeWidthChar::width(c).unwrap_or(0) > 1
+    })
+    .map(UnicodeWidthStr::width)
+    .max()
+    .unwrap_or(0)
+}
+
 /// A table with box borders, columns shrunk to fit and cells wrapped. Too
 /// narrow for borders, it falls back to plain rows of `a | b | c`.
 fn table_rows(table: &Table, width: usize, theme: &Theme) -> Vec<Vec<Span<'static>>> {
@@ -497,7 +538,8 @@ fn table_rows(table: &Table, width: usize, theme: &Theme) -> Vec<Vec<Span<'stati
         })
         .collect();
     // A column can't be narrower than its widest character (CJK and emoji
-    // take two cells), or its borders would shift.
+    // take two cells), or its borders would shift. Nor than its longest
+    // word, up to a point: `42` split in two reads as two values.
     let minimum: Vec<usize> = (0..columns)
         .map(|c| {
             table
@@ -505,28 +547,25 @@ fn table_rows(table: &Table, width: usize, theme: &Theme) -> Vec<Vec<Span<'stati
                 .get(c)
                 .into_iter()
                 .chain(table.rows.iter().filter_map(|r| r.get(c)))
-                .flat_map(&text)
-                .flat_map(|(t, _)| {
-                    t.chars()
+                .map(|cell| {
+                    // The cell's text whole: a word can change style partway.
+                    let text: String = text(cell).into_iter().map(|(t, _)| t).collect();
+                    let widest_char = text
+                        .chars()
                         .map(|ch| unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0))
-                        .collect::<Vec<_>>()
+                        .max()
+                        .unwrap_or(0);
+                    widest_char.max(longest_word(&text).min(TABLE_WORD))
                 })
                 .max()
-                .unwrap_or(1)
+                .unwrap_or(0)
                 .max(1)
         })
         .collect();
     if minimum.iter().sum::<usize>() > width - overhead {
         return table_fallback(table, width, theme);
     }
-    let widths: Vec<usize> = fit_columns(&natural, width - overhead)
-        .into_iter()
-        .zip(&minimum)
-        .map(|(w, &m)| w.max(m))
-        .collect();
-    if widths.iter().sum::<usize>() > width - overhead {
-        return table_fallback(table, width, theme);
-    }
+    let widths = fit_columns(&natural, &minimum, width - overhead);
     let align = |c: usize| table.align.get(c).copied().unwrap_or(Align::None);
     let rule = |l: &str, m: &str, r: &str| {
         let mut s = String::from(l);
@@ -581,23 +620,17 @@ fn table_rows(table: &Table, width: usize, theme: &Theme) -> Vec<Vec<Span<'stati
 }
 
 /// Column widths summing to at most `available`: natural widths if they fit,
-/// else the widest columns shrink first, none below a share of the space.
-fn fit_columns(natural: &[usize], available: usize) -> Vec<usize> {
+/// else the widest columns shrink first, none below its minimum. The
+/// minimums must fit.
+fn fit_columns(natural: &[usize], minimum: &[usize], available: usize) -> Vec<usize> {
     let mut widths = natural.to_vec();
-    let floor = (available / natural.len().max(1)).max(1);
     while widths.iter().sum::<usize>() > available {
-        let (i, &w) = widths
-            .iter()
-            .enumerate()
-            .max_by_key(|(_, w)| **w)
-            .expect("at least one column");
-        if w <= floor {
-            // Nothing left to shrink fairly: cap every column at the floor.
-            for w in &mut widths {
-                *w = (*w).min(floor);
-            }
+        let Some(i) = (0..widths.len())
+            .filter(|&i| widths[i] > minimum[i])
+            .max_by_key(|&i| widths[i])
+        else {
             break;
-        }
+        };
         widths[i] -= 1;
     }
     widths
@@ -834,8 +867,73 @@ mod tests {
 
     #[test]
     fn column_widths_shrink_to_fit() {
-        assert_eq!(fit_columns(&[3, 4], 10), vec![3, 4]);
-        assert_eq!(fit_columns(&[10, 2], 8), vec![6, 2]);
-        assert!(fit_columns(&[50, 50, 50], 9).iter().sum::<usize>() <= 9);
+        assert_eq!(fit_columns(&[3, 4], &[1, 1], 10), vec![3, 4]);
+        assert_eq!(fit_columns(&[10, 2], &[1, 1], 8), vec![6, 2]);
+        assert!(
+            fit_columns(&[50, 50, 50], &[1, 1, 1], 9)
+                .iter()
+                .sum::<usize>()
+                <= 9
+        );
+        // A column at its minimum leaves the shrinking to the others.
+        assert_eq!(fit_columns(&[20, 9], &[12, 1], 16), vec![12, 4]);
+    }
+
+    #[test]
+    fn a_table_falls_back_before_it_splits_a_word() {
+        let md = "| Left | Center | Right |\n|:--|:-:|--:|\n| a longer cell here | `co`de | 42 |\n";
+        for width in 6..60 {
+            let rows = laid_out(md, width);
+            for word in ["Left", "Center", "Right", "longer", "code", "42"] {
+                assert!(
+                    width < word.len() || rows.iter().any(|r| r.contains(word)),
+                    "{word:?} split at {width}: {rows:#?}"
+                );
+            }
+        }
+        assert!(
+            laid_out(md, 40)[0].starts_with('┌'),
+            "boxed while words fit"
+        );
+        assert!(!laid_out(md, 24)[0].starts_with('┌'), "then plain rows");
+    }
+
+    #[test]
+    fn one_long_word_splits_rather_than_forcing_plain_rows() {
+        let md = format!(
+            "| a | link |\n|--|--|\n| 1 | https://{} |\n",
+            "x".repeat(60)
+        );
+        let rows = laid_out(&md, 30);
+        assert!(rows[0].starts_with('┌'), "{rows:#?}");
+        assert!(rows.iter().all(|r| r.width() <= 30));
+    }
+
+    #[test]
+    fn a_word_that_changes_style_wraps_whole() {
+        assert_eq!(
+            laid_out("one two `code`, three\n", 12),
+            ["one two", "code, three"]
+        );
+        assert_eq!(laid_out("see **bo**ld\n", 6), ["see", "bold"]);
+        // Too long for a row, it still splits.
+        assert_eq!(laid_out("`abcd`efgh\n", 6), ["abcd", "efgh"]);
+    }
+
+    #[test]
+    fn headings_have_a_rule_and_no_underline() {
+        let blocks = layout(
+            &render("# One\n\n## Two\n", Flavor::Gfm),
+            20,
+            &Theme::default(),
+        );
+        let underlined = blocks.iter().flatten().flat_map(|l| &l.spans).any(|s| {
+            s.style
+                .add_modifier
+                .contains(ratatui::style::Modifier::UNDERLINED)
+        });
+        assert!(!underlined);
+        let text: Vec<String> = blocks.iter().flat_map(|b| text_of(b)).collect();
+        assert_eq!(text, ["One", "━━━", "", "Two", "───"]);
     }
 }

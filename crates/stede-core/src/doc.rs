@@ -50,6 +50,36 @@ pub enum LineKind {
     Meta,
 }
 
+/// Whether a line's text starts a quote, after any list or footnote markers
+/// (`- > [!NOTE]`).
+fn opens_quote(line: &str) -> bool {
+    let mut rest = line.trim_start();
+    loop {
+        if rest.starts_with('>') {
+            return true;
+        }
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let after = if let Some(after) = rest.strip_prefix(['-', '*', '+']) {
+            after
+        } else if digits > 0
+            && let Some(after) = rest[digits..].strip_prefix(['.', ')'])
+        {
+            after
+        } else if rest.starts_with("[^")
+            && let Some((_, after)) = rest.split_once("]:")
+        {
+            after
+        } else {
+            return false;
+        };
+        // A marker needs a space after it.
+        if !after.starts_with([' ', '\t']) {
+            return false;
+        }
+        rest = after.trim_start();
+    }
+}
+
 /// The open document.
 #[derive(Clone, Debug)]
 pub struct Doc {
@@ -244,7 +274,14 @@ impl Doc {
         let blocks = &self.model.blocks;
         let at = blocks.partition_point(|b| b.source.end < line);
         let Some(block) = blocks.get(at).filter(|b| b.source.contains(line)) else {
-            return LineKind::Plain;
+            // No block covers a quote's own marker lines: an alert's
+            // `> [!NOTE]`, or a bare `>` between paragraphs.
+            let marker = self.markdown && self.line(i).is_some_and(opens_quote);
+            return if marker {
+                LineKind::Quote
+            } else {
+                LineKind::Plain
+            };
         };
         match &block.kind {
             BlockKind::Heading { level, .. } => LineKind::Heading(*level),
@@ -338,6 +375,21 @@ mod tests {
         assert_eq!(d.line_kind(1), LineKind::Plain);
         assert_eq!(d.line_kind(2), LineKind::Quote);
         assert_eq!(d.line_kind(5), LineKind::Code);
+    }
+
+    #[test]
+    fn a_quote_s_marker_lines_are_colored_as_quotes() {
+        let d = doc("> [!NOTE]\n> a\n>\n> b\n\nplain\n", vec![]);
+        for i in [0, 2] {
+            assert_eq!(d.line_kind(i), LineKind::Quote, "line {i}");
+        }
+        assert_eq!(d.line_kind(4), LineKind::Plain);
+        for line in ["- > [!NOTE]", "12. > [!TIP]", "[^1]: > q", "* - > q", "  >"] {
+            assert!(opens_quote(line), "{line:?}");
+        }
+        for line in ["- a > b", "-> a", "1> a", "[link]: > x", "a", ""] {
+            assert!(!opens_quote(line), "{line:?}");
+        }
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! type. Terminal-specific choices, such as downgrading RGB on terminals
 //! without truecolor, belong to the front end.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
 
@@ -108,7 +108,15 @@ pub const SLOTS: &[(&str, &str)] = &[
         "md.code.bg",
         "The band behind code blocks in the rendered pane",
     ),
-    ("md.quote", "Block quotes and alerts"),
+    (
+        "md.quote",
+        "Block quotes, and alerts' source in the raw pane",
+    ),
+    ("md.alert.note", "Note alerts: their label and bar"),
+    ("md.alert.tip", "Tip alerts"),
+    ("md.alert.important", "Important alerts"),
+    ("md.alert.warning", "Warning alerts"),
+    ("md.alert.caution", "Caution alerts"),
     ("md.rule", "Thematic breaks and table borders"),
     ("md.meta", "Front matter and raw HTML"),
     ("search.match", "Behind search matches"),
@@ -123,6 +131,8 @@ pub const SLOTS: &[(&str, &str)] = &[
 pub struct Theme {
     name: String,
     colors: BTreeMap<&'static str, Color>,
+    /// Slots set on top of the built-in theme: the user's choices.
+    overridden: BTreeSet<&'static str>,
 }
 
 /// The built-in themes, by name.
@@ -151,6 +161,11 @@ impl Theme {
                 ("md.code", "#9ece6a"),
                 ("md.code.bg", "#1f2335"),
                 ("md.quote", "#bb9af7"),
+                ("md.alert.note", "#7aa2f7"),
+                ("md.alert.tip", "#9ece6a"),
+                ("md.alert.important", "#bb9af7"),
+                ("md.alert.warning", "#e0af68"),
+                ("md.alert.caution", "#f7768e"),
                 ("md.rule", "#565f89"),
                 ("md.meta", "#737aa2"),
                 ("search.match", "#3d59a1"),
@@ -169,6 +184,11 @@ impl Theme {
                 ("md.code", "#387068"),
                 ("md.code.bg", "#e9e9ed"),
                 ("md.quote", "#7847bd"),
+                ("md.alert.note", "#2e5ab8"),
+                ("md.alert.tip", "#387068"),
+                ("md.alert.important", "#7847bd"),
+                ("md.alert.warning", "#8c6c3e"),
+                ("md.alert.caution", "#c64343"),
                 ("md.rule", "#8990b3"),
                 ("md.meta", "#6172b0"),
                 ("search.match", "#b6c4f0"),
@@ -179,6 +199,7 @@ impl Theme {
         let mut theme = Theme {
             name: name.to_owned(),
             colors: BTreeMap::new(),
+            overridden: BTreeSet::new(),
         };
         for (slot, color) in colors {
             theme
@@ -186,6 +207,8 @@ impl Theme {
                 .expect("built-in slots exist");
         }
         debug_assert_eq!(theme.colors.len(), SLOTS.len(), "{name} sets every slot");
+        // What's set so far is the theme itself.
+        theme.overridden.clear();
         Some(theme)
     }
 
@@ -198,6 +221,12 @@ impl Theme {
         self.colors.get(slot).copied().unwrap_or(Color::Default)
     }
 
+    /// Whether a slot was set on top of the built-in theme, so a front end
+    /// that picks its own colors for a theme leaves this one as set.
+    pub fn is_overridden(&self, slot: &str) -> bool {
+        self.overridden.contains(slot)
+    }
+
     /// Sets one slot. Fails for a slot no theme has.
     pub fn set(&mut self, slot: &str, color: Color) -> Result<(), String> {
         let (known, _) = SLOTS
@@ -205,6 +234,7 @@ impl Theme {
             .find(|(s, _)| *s == slot)
             .ok_or_else(|| format!("unknown theme slot {slot:?}"))?;
         self.colors.insert(known, color);
+        self.overridden.insert(known);
         Ok(())
     }
 }
@@ -250,5 +280,7 @@ mod tests {
         assert!(t.set("ui.accent", Color::Ansi(1)).is_ok());
         assert_eq!(t.get("ui.accent"), Color::Ansi(1));
         assert!(t.set("ui.nope", Color::Ansi(1)).is_err());
+        assert!(t.is_overridden("ui.accent"));
+        assert!(!t.is_overridden("md.code"), "the theme's own");
     }
 }
