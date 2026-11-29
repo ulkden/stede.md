@@ -132,7 +132,7 @@ mkdir -p "$XDG_CONFIG_HOME/stede"
 "$STEDE" docs/ux-test/fixtures
 ```
 
-Judge L1, L2 and L4 in the default dark theme first, then in the light one. To switch, run this and start STEDE.md again:
+Judge L1, L2 and L4 in the default dark theme first, then in the light one. A theme doesn't set the background, so for the light one, switch your terminal to a light profile too. Then run this and start STEDE.md again:
 
 ```sh
 printf '[theme]\nname = "light"\n' > "$XDG_CONFIG_HOME/stede/config.toml"
@@ -222,7 +222,7 @@ Some documents in the practice folder mention keys, `docs/phase-1.md` and `docs/
 | T8 | Notices the new first section and the new risk at the end | No sign that the file changed; the reading place moving |
 | T9 | Any reasonable answer | Wrapping, line length, spacing, contrast, task boxes |
 | T10 | One command pasted, with nothing extra | Mouse selection picking up borders, line numbers or the other pane. There's no copy command yet |
-| T11 | Light theme on, and a custom key quits | Not knowing where config lives; this likely needs H4 |
+| T11 | Light theme on, and a custom key quits | Not knowing where config lives; this likely needs H4. STEDE.md doesn't change the terminal's background, so a light theme on a dark terminal looks wrong: record whether that confused them |
 | T12 | Finds a usable narrow layout | The width where reading breaks down |
 | T13 | Finds `<C-d>`, `<C-u>` and a count before `G` | Whether counts are discoverable at all |
 | T14 | Quits cleanly | Not knowing how to quit without help |

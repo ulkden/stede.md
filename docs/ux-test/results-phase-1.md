@@ -10,7 +10,7 @@ Results for the plan in [`README.md`](README.md). Run started 2026-11-28.
 
 ## Summary for review
 
-**Agent verdicts (83 cases):** 74 Pass, 4 Pass (functional), 5 Fail. 3.7 and 8.7 are Blocked (no WSL).
+**Verdicts after review (83 cases):** 72 Pass, 5 Pass (functional), 6 Fail. 3.7 and 8.7 are Blocked (no WSL). The agent reported 74, 4 and 5; the review changed 6.3 and 7.2, as noted below.
 
 | Fail | What happens | Next |
 | --- | --- | --- |
@@ -18,14 +18,15 @@ Results for the plan in [`README.md`](README.md). Run started 2026-11-28.
 | 4.5 | The raw pane wraps mid-word | Q2 |
 | 5.5 | Note and Warning alerts are the same color | Q8 |
 | 6.7 | A resize inside a long wrapped line moves the reading place | F12 |
+| 7.2 | At the second `/code` match, the rendered pane doesn't show it | Q10 |
 | 7.7 | The "not a valid regex" note is lost when nothing matches | F13 |
 
 **Main session's check of the agent's work**
 
 - Reproduced in a separate tmux harness: 6.7, 7.7, F8 and the Q10 behavior. Spot checks of 2.5 and 7.12 matched. 5.5 and the macOS part of 3.7c were checked in the source. 4.5 also shows in the owner's iTerm2 screenshot.
 - Code, fixtures, the user guide and the lockfile are unchanged, and `~/.config/stede` doesn't exist.
-- **Stricter reading of 7.2:** the agent passed it with Q10. At the second `/code` match, the rendered pane doesn't show the match, though the case says it follows. I'd count it as a Fail (73 Pass, 6 Fail).
-- **Lenient label on 6.3:** it says Pass, but "smoothly" wasn't judged, so it should read Pass (functional). `usability.md` L5 covers it.
+- **7.2 changed to Fail:** the agent passed it with Q10. At the second `/code` match, the rendered pane doesn't show the match, though the case says it follows.
+- **6.3 changed to Pass (functional):** the agent marked it Pass, but "smoothly" wasn't judged. `usability.md` L5 covers it.
 - The rows marked "Pass, see F<n>" passed with a defect noted. Read the finding before treating the case as clean.
 - I didn't rerun every question's reproduction steps; the agent reports that it did, except that tmux can't show Q1's image. Use a new terminal tab for them: they leave `XDG_CONFIG_HOME` set in the shell.
 
@@ -333,13 +334,13 @@ The owner's notes for section 10 of the old plan (now [`usability.md`](usability
 
 ## Section 6: Scroll sync
 
-**Summary:** 8 cases: 7 Pass, 1 Fail. 6.7 fails inside a long wrapped line: after a resize both panes stay in step with each other but move to a different place in the paragraph (`word312` at 150 columns, `word202` at 100); on unwrapped lines the place holds (F12). How smooth 6.3 looks is left to a person.
+**Summary:** 8 cases: 6 Pass, 1 Pass (functional), 1 Fail. 6.7 fails inside a long wrapped line: after a resize both panes stay in step with each other but move to a different place in the paragraph (`word312` at 150 columns, `word202` at 100); on unwrapped lines the place holds (F12). How smooth 6.3 looks is left to a person.
 
 | Case | Result | What was checked |
 | --- | --- | --- |
 | 6.1 | Pass | `tour.md`, 60 single `j` in Raw, reading the first non-blank row of each pane after each: the rendered pane shows the same block as Raw's top line (front matter, the heading, the paragraph row by row, each list item, each task, `Code`) until Raw reaches its last page at line 21; from there both are at their ends |
 | 6.2 | Pass | Focus on Rendered, 26 `j`, 3 `k`, `<C-d>`, `<C-u>`: Raw's top line follows block by block (`3 tags`, `6 # The GFM tour`, `8 A paragraph…` and its wrapped rows, `10 ## Lists`, each item…) |
-| 6.3 | Pass | `long.md`, 60 `j` through the long paragraph from each pane, reading the first word on each pane's top row: the leading pane moves about 9 words (one row) a step, and the other follows by one row per step too, apart from one hold (0) or one double step (17 words) every ~20 steps where the two panes' row counts drift apart. Raw has more rows for the paragraph than Rendered because it wraps at the cell (F4); word wrapping in Raw would bring the counts closer. Smoothness is left to a person |
+| 6.3 | Pass (functional) | `long.md`, 60 `j` through the long paragraph from each pane, reading the first word on each pane's top row: the leading pane moves about 9 words (one row) a step, and the other follows by one row per step too, apart from one hold (0) or one double step (17 words) every ~20 steps where the two panes' row counts drift apart. Raw has more rows for the paragraph than Rendered because it wraps at the cell (F4); word wrapping in Raw would bring the counts closer. Smoothness is left to a person |
 | 6.4 | Pass | `G` then `gg` from each pane in `tour.md`, `long.md` and `wide.md`: after `G` both panes show their last row (`55 [^1]: …` and `[^1] The footnote's text.`; `249 The last line.` and `The last line.`), after `gg` both their first. Also at 70 columns, where Rendered is much taller than Raw (the table wraps) |
 | 6.5 | Pass | At 150x12, Rendered scrolled until the table's top border is its first row, then `Enter`: Raw shows line 46 (`\| Left \| Center \| Right \|`) at its top and takes focus. With Raw folded, `Enter` opens it at line 46 too; Rendered then sits one row higher (a blank row above the table). In `long.md`, `Enter` with Rendered at `word237` puts Raw at line 5, the paragraph's first row |
 | 6.6 | Pass | Raw folded, eight `<C-d>` in Rendered, Raw opened: Raw's top is line 51 (`Line 23 of the filler…`), which is Rendered's first text row; the page is full. After `G`, fold and open: Raw shows 215–249, the last page full, not past the end. Same in `tour.md` (21–55) |
@@ -350,12 +351,12 @@ The owner's notes for section 10 of the old plan (now [`usability.md`](usability
 
 ## Section 7: Search
 
-**Summary:** 14 cases: 13 Pass, 1 Fail. 7.7 fails when the plain-text fallback finds nothing: the status line says only `pattern not found: (x`, with no word about the regex (F13). In 7.2, a match near the end of `tour.md` (the `## Code` heading) is at Raw's top but off screen in Rendered, because Rendered jumps to its own last page when Raw is on its last page (Q10). The section was run before the machine slept and run again after it from a clean start; the results matched.
+**Summary:** 14 cases: 12 Pass, 2 Fail. 7.7 fails when the plain-text fallback finds nothing: the status line says only `pattern not found: (x`, with no word about the regex (F13). 7.2 fails (changed on review): a match near the end of `tour.md` (the `## Code` heading) is at Raw's top but off screen in Rendered, because Rendered jumps to its own last page when Raw is on its last page (Q10). The section was run before the machine slept and run again after it from a clean start; the results matched.
 
 | Case | Result | What was checked |
 | --- | --- | --- |
 | 7.1 | Pass | `/code` typed a key at a time: the status line shows `/`, `/c` … `/code` with a reverse-video cursor cell after the text. After each key the `search.match` (`#3d59a1`) highlights change; at `/code` they cover all 7 visible pieces in both panes (`inline code`, both `Code` headings, `indented code block`). In Raw, `inline code` is lit in two pieces, `c` / `ode`, because of F4 |
-| 7.2 | Pass, see Q10 | `Enter`: `[1/4]`, Raw's top line is 8 (the first match), the current match in `search.current` (`#ff9e64`) in both panes. `n` ×3: `[2/4]`, `[3/4]`, `[4/4]`; `n` again: `[1/4]  search hit the end, continuing at the top`; `N`: `[4/4]  search hit the top, continuing at the end`. At `[2/4]` Raw shows `22 ## Code` on its second row, but Rendered starts at `rust`, so the lit `Code` heading is above its view (Q10) |
+| 7.2 | Fail | `Enter`: `[1/4]`, Raw's top line is 8 (the first match), the current match in `search.current` (`#ff9e64`) in both panes. `n` ×3: `[2/4]`, `[3/4]`, `[4/4]`; `n` again: `[1/4]  search hit the end, continuing at the top`; `N`: `[4/4]  search hit the top, continuing at the end`. At `[2/4]` Raw shows `22 ## Code` on its second row, but Rendered starts at `rust`, so the lit `Code` heading is above its view (Q10) |
 | 7.3 | Pass | From line 21, `?list` `Enter`: `[1/2]` at `## Lists` (line 10); `n`: `[2/2]  search hit the top, continuing at the end`, so `n` goes backward; `N` goes forward |
 | 7.4 | Pass | `/list` `Enter`, then `/code` (the `code` highlights show) and `Esc`: the status line goes back to `[1/2]`, the top line stays 10, and the highlight capture matches the one taken before `/code` exactly |
 | 7.5 | Pass | `/` `Enter` after `/code`: `[2/4]`, then `[3/4]`; `?` `Enter` repeats it backward. With no search yet: `no search yet: / to start one` |
@@ -386,11 +387,11 @@ The owner's notes for section 10 of the old plan (now [`usability.md`](usability
 
 ## Section 8: Keys, the cheat sheet and windows
 
-**Summary:** 7 cases run, all Pass; 8.7 is Blocked here. The cheat sheet lists all 74 bindings in six sections, each with a description; window keys alone work while it's open; the `<C-w>` timeout fires at 1.03 s. `F1` or `<leader>?` pressed on the open cheat sheet closes it rather than opening another, which the guide doesn't say (noted, not a finding). How keys arrive from a real terminal isn't tested: tmux injects them.
+**Summary:** 7 cases run, all Pass; 8.7 is Blocked here. The cheat sheet lists all 70 bindings in six sections, each with a description; window keys alone work while it's open; the `<C-w>` timeout fires at 1.03 s. `F1` or `<leader>?` pressed on the open cheat sheet closes it rather than opening another, which the guide doesn't say (noted, not a finding). How keys arrive from a real terminal isn't tested: tmux injects them.
 
 | Case | Result | What was checked |
 | --- | --- | --- |
-| 8.1 | Pass | `<leader>?` and `F1` each open `Keys` with an accent border and `<Esc> to close` in its footer. Read whole by scrolling: 77 rows, 74 bindings under `Normal (all panes)`, `Normal (Raw pane)`, `Normal (Rendered pane)`, `Normal (Files pane)`, `In modals`, `In output modals`, each with keys, action and a description. 54 `j` scroll it one row at a time to its end and then stop; `k`, `↑`, `↓` move one row; `Esc` closes it. A second `F1` or `<leader>?` on the open sheet closes it |
+| 8.1 | Pass | `<leader>?` and `F1` each open `Keys` with an accent border and `<Esc> to close` in its footer. Read whole by scrolling: 77 rows, 70 bindings (recounted on review) under `Normal (all panes)`, `Normal (Raw pane)`, `Normal (Rendered pane)`, `Normal (Files pane)`, `In modals`, `In output modals`, each with keys, action and a description. 54 `j` scroll it one row at a time to its end and then stop; `k`, `↑`, `↓` move one row; `Esc` closes it. A second `F1` or `<leader>?` on the open sheet closes it |
 | 8.1b | Pass | With the sheet open, `ZZ`: still running, sheet open; `<C-l>`: status `<C-l> is not bound`, focus still on Raw. After `Esc`, the panes are as before |
 | 8.2 | Pass | Status line `<C-w>` at once; `<C-w> is not bound` at 1.03 s |
 | 8.3 | Pass | `3`: status shows `3`; `Esc` clears it; `j` then moves one line (top line 1 → 2), while `3j` moves three. (Sent as separate tmux calls: `Esc` and `j` in one call arrive as `<A-j>`, a harness effect) |

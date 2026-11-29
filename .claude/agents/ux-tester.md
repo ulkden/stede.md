@@ -81,6 +81,10 @@ An open question is anything the owner has to decide or look at: a failure with 
 
 The owner follows these steps by hand in iTerm2, maybe days later. So they can't depend on your scratch folder, your tmux server or your helpers. Create any temporary files with `mktemp -d`, set `XDG_CONFIG_HOME` inside the steps, and never have them write to tracked files or the real config. **Run each repro block yourself, exactly as written, before you finish** (use tmux for the keys).
 
+## Retests
+
+When the brief asks you to rerun cases against a results file that already has results, don't change the earlier build line, section tables or verdicts: they're the record of that build. Add a section at the end, `## Retest, <date> (<commit>)`, with its own summary, case table and any open questions, numbered on from the last. The only earlier text you change is the Status of the findings you retested, and the index tables, to add new entries.
+
 ## Your report (the final message)
 
 The orchestrator sees only this, so keep it under 400 words: counts by verdict, each Fail in a line, each open question in a line, anything about your harness that limits confidence, and where the evidence is. Confirm that you killed your tmux server, and give the output of `git status --short`.
