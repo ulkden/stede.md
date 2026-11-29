@@ -34,6 +34,11 @@ pub struct Theme {
     pub code: Color,
     pub code_bg: Color,
     pub quote: Color,
+    pub alert_note: Color,
+    pub alert_tip: Color,
+    pub alert_important: Color,
+    pub alert_warning: Color,
+    pub alert_caution: Color,
     pub rule: Color,
     pub meta: Color,
     pub search_match: Color,
@@ -85,7 +90,20 @@ impl ColorSupport {
 impl Theme {
     /// The shell's colors from the core theme.
     pub fn from_core(theme: &stede_core::theme::Theme, support: ColorSupport) -> Self {
-        let get = |slot| to_color(theme.get(slot), support);
+        let builtin = stede_core::theme::Theme::builtin(theme.name());
+        let get = |slot| {
+            let color = theme.get(slot);
+            // In 16 colors, a built-in theme's own colors take the values
+            // chosen for them: the nearest ones turn most to gray. A color
+            // the user set takes the nearest.
+            if support == ColorSupport::Ansi16
+                && builtin.as_ref().is_some_and(|b| b.get(slot) == color)
+                && let Some(chosen) = builtin_16(theme.name(), slot)
+            {
+                return chosen;
+            }
+            to_color(color, support)
+        };
         Self {
             accent: get("ui.accent"),
             border: get("ui.border"),
@@ -99,12 +117,54 @@ impl Theme {
             code: get("md.code"),
             code_bg: get("md.code.bg"),
             quote: get("md.quote"),
+            alert_note: get("md.alert.note"),
+            alert_tip: get("md.alert.tip"),
+            alert_important: get("md.alert.important"),
+            alert_warning: get("md.alert.warning"),
+            alert_caution: get("md.alert.caution"),
             rule: get("md.rule"),
             meta: get("md.meta"),
             search_match: get("search.match"),
             search_current: get("search.current"),
         }
     }
+}
+
+/// A built-in theme's color for a slot on a 16-color terminal. `dark`
+/// assumes a dark terminal background and `light` a light one. Search
+/// backgrounds avoid the colors text is mostly drawn in.
+fn builtin_16(theme: &str, slot: &str) -> Option<Color> {
+    // (slot, dark, light); `None` is the terminal's own color.
+    const SLOTS: &[(&str, Option<u8>, Option<u8>)] = &[
+        ("ui.accent", Some(12), Some(4)),
+        ("ui.border", Some(8), Some(8)),
+        ("ui.dim", Some(8), Some(8)),
+        ("ui.strip.fg", Some(15), Some(0)),
+        ("ui.strip.bg", Some(8), Some(7)),
+        ("ui.status.fg", Some(0), Some(15)),
+        ("ui.status.bg", Some(12), Some(4)),
+        ("ui.linenr", Some(8), Some(8)),
+        ("md.heading", Some(12), Some(4)),
+        ("md.code", Some(2), Some(2)),
+        ("md.code.bg", Some(0), None),
+        ("md.quote", Some(5), Some(5)),
+        ("md.alert.note", Some(12), Some(4)),
+        ("md.alert.tip", Some(10), Some(2)),
+        ("md.alert.important", Some(13), Some(5)),
+        ("md.alert.warning", Some(11), Some(3)),
+        ("md.alert.caution", Some(9), Some(1)),
+        ("md.rule", Some(8), Some(8)),
+        ("md.meta", Some(8), Some(8)),
+        ("search.match", Some(4), Some(6)),
+        ("search.current", Some(1), Some(3)),
+    ];
+    let (_, dark, light) = SLOTS.iter().find(|(s, ..)| *s == slot)?;
+    let index = match theme {
+        "dark" => dark,
+        "light" => light,
+        _ => return None,
+    };
+    Some(index.map_or(Color::Reset, Color::Indexed))
 }
 
 /// A theme color as ratatui draws it on this terminal.
@@ -894,6 +954,55 @@ mod tests {
         assert!(matches!(t.accent, Color::Indexed(_)));
         let t = Theme::from_core(&core, ColorSupport::Truecolor);
         assert!(matches!(t.accent, Color::Rgb(..)));
+    }
+
+    #[test]
+    fn built_in_themes_name_their_16_colors() {
+        use stede_core::theme::{BUILTIN_THEMES, Color as C, SLOTS, Theme as Core};
+        for name in BUILTIN_THEMES {
+            for (slot, _) in SLOTS {
+                assert!(builtin_16(name, slot).is_some(), "{name} misses {slot}");
+            }
+            let t = Theme::from_core(&Core::builtin(name).unwrap(), ColorSupport::Ansi16);
+            // Code stands apart from the quiet things, which the nearest
+            // colors made one gray.
+            for quiet in [t.meta, t.linenr, t.rule, t.border] {
+                assert_ne!(t.code, quiet, "{name}");
+            }
+        }
+        // A color the user set still takes the nearest.
+        let mut core = Core::default();
+        core.set("md.code", C::Rgb(250, 10, 10)).unwrap();
+        let t = Theme::from_core(&core, ColorSupport::Ansi16);
+        assert_eq!(t.code, Color::Indexed(9));
+        assert_eq!(t.quote, Color::Indexed(5), "the rest keep theirs");
+    }
+
+    #[test]
+    fn each_alert_kind_has_its_own_color_however_few_there_are() {
+        use stede_core::theme::{BUILTIN_THEMES, Theme as Core};
+        for name in BUILTIN_THEMES {
+            for support in [
+                ColorSupport::Truecolor,
+                ColorSupport::Indexed256,
+                ColorSupport::Ansi16,
+            ] {
+                let t = Theme::from_core(&Core::builtin(name).unwrap(), support);
+                let colors = [
+                    t.alert_note,
+                    t.alert_tip,
+                    t.alert_important,
+                    t.alert_warning,
+                    t.alert_caution,
+                ];
+                for (i, a) in colors.iter().enumerate() {
+                    assert!(
+                        !colors[i + 1..].contains(a),
+                        "{name} {support:?}: {colors:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

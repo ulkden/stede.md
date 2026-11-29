@@ -192,19 +192,20 @@ name = "dark"
 "search.match" = "#3d59a1"
 ```
 
-A color is `#rrggbb`, `#rgb`, `default` (the terminal's own), or an ANSI name (`red`, `bright-blue`, and so on). On terminals without true color, colors are shown as the nearest of 256 or 16. True color is used when `COLORTERM` is `truecolor` or `24bit`.
+A color is `#rrggbb`, `#rgb`, `default` (the terminal's own), or an ANSI name (`red`, `bright-blue`, and so on). On a 256-color terminal, colors are shown as the nearest of the 256. On a 16-color one, the built-in themes use 16-color values chosen for them (`dark` expects a dark terminal background, `light` a light one), and a color you set is shown as the nearest of the 16. True color is used when `COLORTERM` is `truecolor` or `24bit`.
 
 | Slot | Colors |
 | --- | --- |
-| `ui.accent` | Focused pane border and title, window borders, keys in the cheat sheet, Note labels |
+| `ui.accent` | Focused pane border and title, window borders, keys in the cheat sheet, links and list markers |
 | `ui.border` | Borders of unfocused panes |
 | `ui.dim` | Secondary text: actions in the cheat sheet, window footers |
 | `ui.strip.fg`, `ui.strip.bg` | A folded pane's strip |
 | `ui.status.fg`, `ui.status.bg` | The mode badge in the status line |
 | `ui.linenr` | Line numbers in the raw pane |
-| `md.heading` | Headings, and Warning and Caution labels |
-| `md.code`, `md.code.bg` | Code (and Tip labels), and the band behind code blocks in the rendered pane |
-| `md.quote` | Block quotes, the alerts' bar, and Important labels |
+| `md.heading` | Headings |
+| `md.code`, `md.code.bg` | Code, and the band behind code blocks in the rendered pane |
+| `md.quote` | Block quotes, and quotes and alerts in the raw pane |
+| `md.alert.note`, `.tip`, `.important`, `.warning`, `.caution` | Each kind of alert in the rendered pane: its label and bar |
 | `md.rule` | Thematic breaks and table borders |
 | `md.meta` | Front matter and raw HTML |
 | `search.match`, `search.current` | Behind search matches, and behind matches on the current match's line |

@@ -244,7 +244,17 @@ impl Doc {
         let blocks = &self.model.blocks;
         let at = blocks.partition_point(|b| b.source.end < line);
         let Some(block) = blocks.get(at).filter(|b| b.source.contains(line)) else {
-            return LineKind::Plain;
+            // No block covers a quote's own marker lines: an alert's
+            // `> [!NOTE]`, or a bare `>` between paragraphs.
+            let marker = self.markdown
+                && self
+                    .line(i)
+                    .is_some_and(|l| l.trim_start().starts_with('>'));
+            return if marker {
+                LineKind::Quote
+            } else {
+                LineKind::Plain
+            };
         };
         match &block.kind {
             BlockKind::Heading { level, .. } => LineKind::Heading(*level),
@@ -338,6 +348,15 @@ mod tests {
         assert_eq!(d.line_kind(1), LineKind::Plain);
         assert_eq!(d.line_kind(2), LineKind::Quote);
         assert_eq!(d.line_kind(5), LineKind::Code);
+    }
+
+    #[test]
+    fn a_quote_s_marker_lines_are_colored_as_quotes() {
+        let d = doc("> [!NOTE]\n> a\n>\n> b\n\nplain\n", vec![]);
+        for i in [0, 2] {
+            assert_eq!(d.line_kind(i), LineKind::Quote, "line {i}");
+        }
+        assert_eq!(d.line_kind(4), LineKind::Plain);
     }
 
     #[test]
