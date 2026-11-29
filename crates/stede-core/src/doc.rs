@@ -260,6 +260,33 @@ impl Doc {
         Some(line.trim_end_matches(['\n', '\r']))
     }
 
+    /// The block that draws what's on line `line` (1-based): the one holding
+    /// it, or the alert whose `[!NOTE]` marker it is (drawn as the label).
+    /// Other lines no block holds, such as link definitions, draw nothing.
+    pub fn block_drawing_line(&self, line: usize) -> Option<usize> {
+        let i = self.model.block_at_line(line)?;
+        let block = &self.model.blocks[i];
+        if block.source.contains(line) {
+            return Some(i);
+        }
+        let opens_alert = block.containers.iter().any(|c| {
+            matches!(
+                c,
+                Container::Alert {
+                    continuation: false,
+                    ..
+                }
+            )
+        });
+        let quoted = |i: usize| self.line(i).is_some_and(opens_quote);
+        let marker = opens_alert
+            && line < block.source.start
+            && self.line(line - 1).is_some_and(|l| l.contains("[!"))
+            // The alert's own lines all the way to its first block.
+            && (line - 1..block.source.start - 1).all(quoted);
+        marker.then_some(i)
+    }
+
     /// The bytes of lines `lines` (0-based), line endings and all.
     pub fn bytes_in(&self, lines: std::ops::Range<usize>) -> usize {
         let at = |line: usize| self.starts.get(line).copied().unwrap_or(self.text.len());
@@ -395,6 +422,31 @@ mod tests {
         }
         for line in ["- a > b", "-> a", "1> a", "[link]: > x", "a", ""] {
             assert!(!opens_quote(line), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn only_an_alert_s_marker_is_drawn_by_the_block_after_it() {
+        use crate::render::AlertKind;
+        let alert = Container::Alert {
+            kind: AlertKind::Warning,
+            title: None,
+            continuation: false,
+        };
+        let block = |start, containers| Block {
+            kind: BlockKind::Paragraph(vec![]),
+            source: LineRange { start, end: start },
+            containers,
+        };
+        let d = doc(
+            // Not quoted, though it has the marker's `[!`.
+            "[ref]: http://x/[!warning]\n\n> [!WARNING]\n>\n> careful\n",
+            vec![block(5, vec![alert])],
+        );
+        assert_eq!(d.block_drawing_line(3), Some(0), "the marker");
+        assert_eq!(d.block_drawing_line(5), Some(0), "its own line");
+        for line in [1, 2, 4] {
+            assert_eq!(d.block_drawing_line(line), None, "line {line}");
         }
     }
 

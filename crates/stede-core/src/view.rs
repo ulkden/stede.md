@@ -89,6 +89,8 @@ pub struct SearchView<'a> {
     pub regex: &'a regex::Regex,
     /// The line (1-based) of the current match, drawn brighter.
     pub current_line: Option<usize>,
+    /// The rendered block drawing that line, if one does.
+    pub current_block: Option<usize>,
     /// The current match's place and the count, such as `(3, 12)`.
     pub position: Option<(usize, usize)>,
     /// Whether the count stopped at its cap: show it as "at least".
@@ -99,6 +101,7 @@ impl PartialEq for SearchView<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.regex.as_str() == other.regex.as_str()
             && self.current_line == other.current_line
+            && self.current_block == other.current_block
             && self.position == other.position
             && self.capped == other.capped
     }
