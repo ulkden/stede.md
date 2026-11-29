@@ -43,6 +43,10 @@ pub struct Theme {
     pub meta: Color,
     pub search_match: Color,
     pub search_current: Color,
+    /// The text color on each search background, where lit text can't keep
+    /// its own: in 16 colors it would often sit on its own hue.
+    pub search_match_text: Option<Color>,
+    pub search_current_text: Option<Color>,
 }
 
 impl Default for Theme {
@@ -124,13 +128,28 @@ impl Theme {
             meta: get("md.meta"),
             search_match: get("search.match"),
             search_current: get("search.current"),
+            search_match_text: lit_text(theme, support, "search.match"),
+            search_current_text: lit_text(theme, support, "search.current"),
         }
     }
 }
 
+/// The text color to use on a search background: in 16 colors, on the
+/// built-in themes' own backgrounds, white on the dark ones and black on
+/// the light. Elsewhere text keeps its color.
+fn lit_text(theme: &stede_core::theme::Theme, support: ColorSupport, slot: &str) -> Option<Color> {
+    if support != ColorSupport::Ansi16 || theme.is_overridden(slot) {
+        return None;
+    }
+    match theme.name() {
+        "dark" => Some(Color::Indexed(15)),
+        "light" => Some(Color::Indexed(0)),
+        _ => None,
+    }
+}
+
 /// A built-in theme's color for a slot on a 16-color terminal. `dark`
-/// assumes a dark terminal background and `light` a light one. Search
-/// backgrounds avoid the colors text is mostly drawn in.
+/// assumes a dark terminal background and `light` a light one.
 fn builtin_16(theme: &str, slot: &str) -> Option<Color> {
     // (slot, dark, light); `None` is the terminal's own color.
     const SLOTS: &[(&str, Option<u8>, Option<u8>)] = &[
@@ -403,7 +422,7 @@ fn lit_by_offset(
     offsets: &[usize],
     ranges: &[(usize, usize)],
     style: Style,
-    color: Color,
+    lit_style: Style,
 ) -> Vec<Span<'static>> {
     if ranges.is_empty() {
         return vec![Span::styled(row.to_owned(), style)];
@@ -418,23 +437,42 @@ fn lit_by_offset(
         }
         let lit = ranges.get(next).is_some_and(|&(a, b)| at >= a && at < b);
         if lit != run_lit && !run.is_empty() {
-            let s = if run_lit { style.bg(color) } else { style };
+            let s = if run_lit {
+                style.patch(lit_style)
+            } else {
+                style
+            };
             spans.push(Span::styled(std::mem::take(&mut run), s));
         }
         run_lit = lit;
         run.push(c);
     }
     if !run.is_empty() {
-        let s = if run_lit { style.bg(color) } else { style };
+        let s = if run_lit {
+            style.patch(lit_style)
+        } else {
+            style
+        };
         spans.push(Span::styled(run, s));
     }
     spans
 }
 
+/// How a lit match is drawn: the current one's background, or the others'.
+fn lit_style(theme: &Theme, current: bool) -> Style {
+    let (bg, fg) = if current {
+        (theme.search_current, theme.search_current_text)
+    } else {
+        (theme.search_match, theme.search_match_text)
+    };
+    let style = Style::new().bg(bg);
+    fg.map_or(style, |fg| style.fg(fg))
+}
+
 /// A row with every search match's background lit: `current` uses the
 /// brighter slot. Matches are found in the row as drawn, so they follow
 /// wrapping and tab expansion.
-fn highlight(row: Line<'static>, regex: &regex::Regex, color: Color) -> Line<'static> {
+fn highlight(row: Line<'static>, regex: &regex::Regex, lit_style: Style) -> Line<'static> {
     let text: String = row.spans.iter().map(|s| s.content.as_ref()).collect();
     let ranges: Vec<(usize, usize)> = regex
         .find_iter(&text)
@@ -468,7 +506,7 @@ fn highlight(row: Line<'static>, regex: &regex::Regex, color: Color) -> Line<'st
             let at = start + last;
             let lit = ranges.iter().any(|&(a, b)| at >= a && at < b);
             let style = if lit {
-                span.style.bg(color)
+                span.style.patch(lit_style)
             } else {
                 span.style
             };
@@ -516,14 +554,11 @@ fn draw_rendered(frame: &mut Frame, area: Rect, view: &View, cache: &RenderCache
         .skip(row)
         .take(height)
         .map(|(i, r)| match view.search {
-            Some(s) => {
-                let color = if current_block == Some(i) {
-                    theme.search_current
-                } else {
-                    theme.search_match
-                };
-                highlight(r.clone(), s.regex, color)
-            }
+            Some(s) => highlight(
+                r.clone(),
+                s.regex,
+                lit_style(theme, current_block == Some(i)),
+            ),
             None => r.clone(),
         })
         .collect();
@@ -562,10 +597,8 @@ fn draw_raw(
         let style = line_style(*kind, theme);
         // The first line may be scrolled into; only the rows that fit are built.
         let skip = if i == 0 { raw.first_row } else { 0 };
-        let color = match search {
-            Some(s) if s.current_line == Some(*number) => theme.search_current,
-            _ => theme.search_match,
-        };
+        let current = search.is_some_and(|s| s.current_line == Some(*number));
+        let lit = lit_style(theme, current);
         let rows = wrap_rows_mapped(text, text_width, skip, height - lines.len());
         let ranges = match (search, rows.first(), rows.last()) {
             (Some(s), Some(first), Some(last)) => {
@@ -588,7 +621,7 @@ fn draw_raw(
                     Style::new().fg(theme.linenr),
                 ));
             }
-            spans.extend(lit_by_offset(&row, &offsets, &ranges, style, color));
+            spans.extend(lit_by_offset(&row, &offsets, &ranges, style, lit));
             lines.push(Line::from(spans));
         }
     }
@@ -983,21 +1016,28 @@ mod tests {
     }
 
     #[test]
-    fn no_text_color_vanishes_into_a_search_highlight_in_16_colors() {
-        use stede_core::theme::{BUILTIN_THEMES, SLOTS};
+    fn lit_text_stands_out_from_its_background_in_16_colors() {
+        use stede_core::theme::{BUILTIN_THEMES, Color as C, Theme as Core};
         for name in BUILTIN_THEMES {
-            let color = |slot| builtin_16(name, slot).unwrap();
-            for lit in ["search.match", "search.current"] {
-                for (slot, _) in SLOTS {
-                    // Backgrounds, and text that search never lights.
-                    let skip = slot.ends_with(".bg")
-                        || slot.starts_with("search.")
-                        || slot.starts_with("ui.");
-                    assert!(skip || color(slot) != color(lit), "{name}: {slot} on {lit}");
-                }
-                // Links and list markers are drawn in the accent color.
-                assert_ne!(color("ui.accent"), color(lit), "{name}: links on {lit}");
+            let core = Core::builtin(name).unwrap();
+            let t = Theme::from_core(&core, ColorSupport::Ansi16);
+            for current in [false, true] {
+                let style = lit_style(&t, current);
+                let (Some(Color::Indexed(fg)), Some(Color::Indexed(bg))) = (style.fg, style.bg)
+                else {
+                    panic!("{name}: lit text names both colors: {style:?}");
+                };
+                // Not the background, nor its bright or dim twin.
+                assert_ne!(fg % 8, bg % 8, "{name}, current {current}");
             }
+            // With more colors, and on a background the user chose, text
+            // keeps its own.
+            let t = Theme::from_core(&core, ColorSupport::Truecolor);
+            assert_eq!(lit_style(&t, false).fg, None);
+            let mut mine = core.clone();
+            mine.set("search.match", C::Ansi(7)).unwrap();
+            let t = Theme::from_core(&mine, ColorSupport::Ansi16);
+            assert_eq!(lit_style(&t, false).fg, None);
         }
     }
 
@@ -1375,7 +1415,7 @@ mod tests {
             Span::styled("cd", Style::new().fg(Color::Red)),
         ]);
         let regex = regex::Regex::new("bc").unwrap();
-        let lit = highlight(row, &regex, Color::Blue);
+        let lit = highlight(row, &regex, Style::new().bg(Color::Blue));
         let pieces: Vec<(&str, Option<Color>)> = lit
             .spans
             .iter()

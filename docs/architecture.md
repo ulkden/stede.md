@@ -547,7 +547,7 @@ theme   = "paper-dark"
 layout  = { panes = ["raw", "outline"] }
 ```
 
-**Themes** are their own TOML files in `~/.config/stede/themes/`. A theme sets a small palette, then maps meaning to color: `ui.background`, `ui.strip`, `md.heading.1` to `md.heading.6`, `md.code.bg`, `md.link`, `diag.warning` and so on. The front end maps those slots to what it can show: truecolor where the terminal says it has it, else the nearest of 256 or 16 colors. We ship four: dark (default), light, high contrast, and a warm dark for long reading.
+**Themes** are their own TOML files in `~/.config/stede/themes/`. A theme sets a small palette, then maps meaning to color: `ui.background`, `ui.strip`, `md.heading.1` to `md.heading.6`, `md.code.bg`, `md.link`, `diag.warning` and so on. The front end maps those slots to what it can show: truecolor where the terminal says it has it, else the nearest of 256 colors. In 16 colors the nearest ones turn most muted colors gray, so a built-in theme names its own 16, and only colors the user sets take the nearest. We ship four: dark (default), light, high contrast, and a warm dark for long reading.
 
 **Other knobs on day one:** text width in the rendered pane, bullet and heading glyphs, images on or off, Nerd Font icons in the tree (off by default, since many fonts lack them), line number mode (see the Vim section), wrap, and which items show in the status line.
 

@@ -192,7 +192,7 @@ name = "dark"
 "search.match" = "#3d59a1"
 ```
 
-A color is `#rrggbb`, `#rgb`, `default` (the terminal's own), or an ANSI name (`red`, `bright-blue`, and so on). On a 256-color terminal, colors are shown as the nearest of the 256. On a 16-color one, the built-in themes use 16-color values chosen for them (`dark` expects a dark terminal background, `light` a light one), and a color you set is shown as the nearest of the 16. True color is used when `COLORTERM` is `truecolor` or `24bit`.
+A color is `#rrggbb`, `#rgb`, `default` (the terminal's own), or an ANSI name (`red`, `bright-blue`, and so on). On a 256-color terminal, colors are shown as the nearest of the 256. On a 16-color one, the built-in themes use 16-color values chosen for them (`dark` expects a dark terminal background, `light` a light one): search matches get white or black text there, and `light` draws no band behind code blocks. A color you set is shown as the nearest of the 16. True color is used when `COLORTERM` is `truecolor` or `24bit`.
 
 | Slot | Colors |
 | --- | --- |
