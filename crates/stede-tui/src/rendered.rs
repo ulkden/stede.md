@@ -271,7 +271,8 @@ fn content_rows(block: &Block, width: usize, theme: &Theme) -> Vec<Vec<Span<'sta
                 )]);
             }
             for line in text.split('\n') {
-                for row in stede_core::text::wrap(line, width) {
+                // At the exact cell: code's spacing matters.
+                for row in stede_core::text::wrap_cells(line, width) {
                     rows.push(vec![Span::styled(pad(&row, width), style)]);
                 }
             }
@@ -338,8 +339,23 @@ fn styled(spans: &[MdSpan], base: Style, theme: &Theme) -> Vec<(String, Style)> 
         .collect()
 }
 
-/// Word-wraps styled text to `width` cells. `\n` is a hard break. A word
-/// wider than a whole row is split by characters. Always at least one row.
+/// A regional indicator: two of them make a flag.
+fn is_regional(c: char) -> bool {
+    ('\u{1F1E6}'..='\u{1F1FF}').contains(&c)
+}
+
+/// Whether the last token is a regional indicator still waiting for its pair.
+fn lone_regional(word: &str, tokens: &[(String, Style, bool)]) -> bool {
+    word.is_empty()
+        && tokens.last().is_some_and(|t| {
+            let mut chars = t.0.chars();
+            chars.next().is_some_and(is_regional) && chars.next().is_none()
+        })
+}
+
+/// Word-wraps styled text to `width` cells. `\n` is a hard break. A row may
+/// break at a space or beside a wide character. A word wider than a whole
+/// row is split by characters. Always at least one row.
 fn wrap_spans(pieces: &[(String, Style)], width: usize) -> Vec<Vec<Span<'static>>> {
     let width = width.max(1);
     // Words and the spaces between them, each with its style.
@@ -351,13 +367,42 @@ fn wrap_spans(pieces: &[(String, Style)], width: usize) -> Vec<Vec<Span<'static>
                 breaks.push(tokens.len());
             }
             let mut word = String::new();
+            // Where this piece's tokens start: only they can be joined to.
+            let i_start = tokens.len();
             for c in part.chars() {
                 let shown = if c.is_control() { '\u{FFFD}' } else { c };
-                if shown == ' ' {
+                // A row may break beside a wide character (CJK, emoji), as
+                // in the raw pane, so each is a word of its own.
+                let cells = unicode_width::UnicodeWidthChar::width(shown).unwrap_or(0);
+                // But what joins the character before stays in its span, or
+                // it would be dropped or drawn apart: accents and other
+                // marks, skin tones, and the parts of joined emoji.
+                let before = word
+                    .chars()
+                    .next_back()
+                    .or_else(|| tokens.last().and_then(|t| t.0.chars().next_back()));
+                let joins = cells == 0
+                    || ('\u{1F3FB}'..='\u{1F3FF}').contains(&shown)
+                    || before == Some('\u{200D}')
+                    || (is_regional(shown) && lone_regional(&word, &tokens));
+                if joins && shown != ' ' {
+                    if !word.is_empty() {
+                        word.push(shown);
+                        continue;
+                    }
+                    if i_start < tokens.len()
+                        && let Some(last) = tokens.last_mut()
+                        && !last.2
+                    {
+                        last.0.push(shown);
+                        continue;
+                    }
+                }
+                if shown == ' ' || cells > 1 {
                     if !word.is_empty() {
                         tokens.push((std::mem::take(&mut word), *style, false));
                     }
-                    tokens.push((" ".into(), *style, true));
+                    tokens.push((shown.to_string(), *style, shown == ' '));
                 } else {
                     word.push(shown);
                 }
@@ -399,7 +444,7 @@ fn wrap_spans(pieces: &[(String, Style)], width: usize) -> Vec<Vec<Span<'static>
         }
         if w > width {
             // A word longer than a row: split it by characters.
-            for piece in stede_core::text::wrap(&text, width) {
+            for piece in stede_core::text::wrap_cells(&text, width) {
                 if col > 0 {
                     rows.push(Vec::new());
                 }
@@ -615,6 +660,52 @@ mod tests {
         assert_eq!(laid_out("a\\\nb\n", 9), vec!["a", "b"]);
         // A word wider than the row splits by characters.
         assert_eq!(laid_out("abcdefghij\n", 4), vec!["abcd", "efgh", "ij"]);
+    }
+
+    #[test]
+    fn front_matter_and_html_wrap_by_words_but_code_by_cells() {
+        let rows = laid_out(
+            "---\ntags: [test, reader]\n---\n\n```\nlet x = reader;\n```\n",
+            14,
+        );
+        let trimmed: Vec<&str> = rows.iter().map(|r| r.trim_end()).collect();
+        assert_eq!(
+            trimmed,
+            ["tags: [test,", "reader]", "", "let x = reader", ";"]
+        );
+    }
+
+    #[test]
+    fn prose_breaks_beside_wide_characters_as_the_raw_pane_does() {
+        assert_eq!(laid_out("abc 日本語\n", 8), ["abc 日本", "語"]);
+        assert_eq!(stede_core::text::wrap("abc 日本語", 8), ["abc 日本", "語"]);
+    }
+
+    #[test]
+    fn accents_and_joined_emoji_stay_whole() {
+        // Each cluster must sit in one span, or the terminal draws it apart.
+        for cluster in [
+            "か\u{3099}",
+            "e\u{301}",
+            "\u{1112}\u{1161}\u{11AB}",
+            "👨\u{200D}👩\u{200D}👧",
+            "👍🏽",
+            "🇯🇵",
+        ] {
+            let text = format!("a {cluster}{cluster} b\n");
+            let blocks = layout(&render(&text, Flavor::Gfm), 40, &Theme::default());
+            let spans: Vec<&str> = blocks[0][0]
+                .spans
+                .iter()
+                .map(|s| s.content.as_ref())
+                .collect();
+            assert_eq!(spans.concat(), format!("a {cluster}{cluster} b"));
+            let whole = spans
+                .iter()
+                .map(|s| s.matches(cluster).count())
+                .sum::<usize>();
+            assert_eq!(whole, 2, "{cluster:?} in {spans:?}");
+        }
     }
 
     #[test]

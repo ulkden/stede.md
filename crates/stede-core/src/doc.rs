@@ -64,6 +64,12 @@ pub struct Doc {
     /// read to its end.
     top: usize,
     top_row: usize,
+    /// The text the reader put at the top: a line, and the characters of it
+    /// before the top row. `top` and `top_row` come from this at the pane's
+    /// size, so a resize keeps the text and going back restores the place.
+    place: (usize, usize),
+    /// The width and height `top` and `top_row` were worked out for.
+    laid: (usize, usize),
     /// Rows each line wraps to, at the width they were counted for, so a
     /// long line isn't scanned again on every key.
     rows: HashMap<usize, (usize, usize)>,
@@ -82,6 +88,8 @@ impl Doc {
             starts,
             top: 0,
             top_row: 0,
+            place: (0, 0),
+            laid: (0, 0),
             rows: HashMap::new(),
             generation,
         }
@@ -119,12 +127,56 @@ impl Doc {
         (0, 0)
     }
 
-    /// Moves to a position, kept between the top and the last full page.
-    pub fn set_position(&mut self, line: usize, row: usize, width: usize, height: usize) {
+    /// A position kept inside the document and between the top and the
+    /// last full page.
+    fn clamped(&mut self, line: usize, row: usize, width: usize, height: usize) -> (usize, usize) {
         let line = line.min(self.line_count().saturating_sub(1));
         let row = row.min(self.rows(line, width).saturating_sub(1));
-        let max = self.max_position(width, height);
-        (self.top, self.top_row) = (line, row).min(max);
+        (line, row).min(self.max_position(width, height))
+    }
+
+    /// Moves to a position, kept between the top and the last full page.
+    pub fn set_position(&mut self, line: usize, row: usize, width: usize, height: usize) {
+        (self.top, self.top_row) = self.clamped(line, row, width, height);
+        let before = self
+            .line(self.top)
+            .map_or(0, |l| crate::text::row_start(l, width, self.top_row));
+        self.place = (self.top, before);
+        self.laid = (width, height);
+    }
+
+    /// The pane's size may have changed: finds the text that was at the top
+    /// again. Returns whether the size did change.
+    pub fn reflow(&mut self, width: usize, height: usize) -> bool {
+        if self.laid == (width, height) {
+            return false;
+        }
+        let (line, before) = self.place;
+        let row = self
+            .line(line)
+            .map_or(0, |l| crate::text::row_of(l, width, before));
+        // The last page may move it up here; `place` keeps where it was.
+        (self.top, self.top_row) = self.clamped(line, row, width, height);
+        self.laid = (width, height);
+        true
+    }
+
+    /// The place a resize goes back to, to put back with [`Doc::restore_place`]
+    /// when a key turns out to move nothing.
+    pub fn place(&self) -> (usize, usize) {
+        self.place
+    }
+
+    pub fn restore_place(&mut self, place: (usize, usize)) {
+        self.place = place;
+    }
+
+    /// Takes over another load's place, so reading goes on where it was.
+    pub fn keep_place(&mut self, old: &Doc, width: usize, height: usize) {
+        self.place = old.place;
+        // Not yet laid out at any size, so this works the position out.
+        self.laid = (0, 0);
+        self.reflow(width, height);
     }
 
     /// Scrolls by `delta` wrapped rows.
@@ -182,6 +234,8 @@ impl Doc {
     pub fn scroll_to(&mut self, top: usize) {
         self.top = top.min(self.line_count().saturating_sub(1));
         self.top_row = 0;
+        self.place = (self.top, 0);
+        self.laid = (0, 0);
     }
 
     /// How line `i` (0-based) is colored.
@@ -309,6 +363,68 @@ mod tests {
         assert_eq!(d.position(), (0, 4), "the last page stays full");
         d.scroll_rows(-2, 10, 2);
         assert_eq!(d.position(), (0, 2));
+    }
+
+    #[test]
+    fn a_resize_keeps_the_text_at_the_top() {
+        let line: String = (1..=200).map(|i| format!("word{i} ")).collect();
+        let mut d = doc(&line, vec![]);
+        let top_word = |d: &Doc, width| {
+            let (_, row) = d.position();
+            crate::text::wrap_rows(&line, width, row, 1)[0]
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .to_owned()
+        };
+        d.set_position(0, 20, 40, 5);
+        let was = (d.position(), top_word(&d, 40));
+        for width in [25, 13, 90, 3] {
+            assert!(d.reflow(width, 5));
+        }
+        // The word that led the view is in the top row at another width.
+        d.reflow(25, 5);
+        let (_, row) = d.position();
+        assert!(crate::text::wrap_rows(&line, 25, row, 1)[0].contains(&was.1));
+        d.reflow(40, 5);
+        assert_eq!((d.position(), top_word(&d, 40)), was);
+        assert!(!d.reflow(40, 5), "the same size changes nothing");
+    }
+
+    #[test]
+    fn a_taller_pane_fills_its_last_page_and_a_shorter_one_goes_back() {
+        let text: String = (1..=10).map(|i| format!("{i}\n")).collect();
+        let mut d = doc(&text, vec![]);
+        d.set_position(6, 0, 80, 4);
+        d.reflow(80, 8);
+        assert_eq!(d.position(), (2, 0));
+        d.reflow(80, 4);
+        assert_eq!(d.position(), (6, 0));
+    }
+
+    #[test]
+    fn a_reload_keeps_the_place_not_just_what_showed() {
+        let text: String = (1..=10).map(|i| format!("{i}\n")).collect();
+        let mut old = doc(&text, vec![]);
+        old.set_position(6, 0, 80, 4);
+        old.reflow(80, 8);
+        let mut new = doc(&text, vec![]);
+        new.keep_place(&old, 80, 8);
+        assert_eq!(new.position(), (2, 0));
+        new.reflow(80, 4);
+        assert_eq!(new.position(), (6, 0));
+        // At another width, the same text, not the same row number.
+        let line: String = (1..=100).map(|i| format!("word{i} ")).collect();
+        let mut old = doc(&line, vec![]);
+        old.set_position(0, 10, 40, 5);
+        let mut new = doc(&line, vec![]);
+        new.keep_place(&old, 25, 5);
+        new.reflow(40, 5);
+        assert_eq!(new.position(), (0, 10));
+        // A shorter file clamps.
+        let mut short = doc("a", vec![]);
+        short.keep_place(&old, 40, 5);
+        assert_eq!(short.position(), (0, 0));
     }
 
     #[test]
